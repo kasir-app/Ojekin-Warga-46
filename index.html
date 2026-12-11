@@ -16,7 +16,7 @@
   <style>
     * { font-family: 'Inter', sans-serif; box-sizing: border-box; }
     body.front-sky-bg {
-      background: linear-gradient(180deg, #2998e2 0%, #157bd2 52%, #0d74c7 100%);
+      background: linear-gradient(135deg, #2998e2 0%, #0d74c7 100%);
       color: #0f172a;
       margin: 0;
       padding: 0;
@@ -80,6 +80,7 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     #mapPickerContainer { width: 100%; height: 290px; border-radius: 14px; z-index: 10; }
+    #ojekMiniMapContainer { width: 100%; height: 230px; border-radius: 16px; z-index: 10; }
     @keyframes modalPop {
       0% { opacity: 0; transform: scale(0.94) translateY(8px); }
       100% { opacity: 1; transform: scale(1) translateY(0); }
@@ -167,7 +168,7 @@
         </p>
         <div class="p-3 rounded-2xl bg-sky-50 border border-sky-200 flex items-start gap-2 text-[11px] text-sky-950">
           <svg class="w-4 h-4 text-sky-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-          <span><b>Sesi &amp; Keamanan:</b> Sesi perangkat otomatis dilepas dalam <b>5 detik</b> saat dilepas/logout/keluar, dan gunakan tombol <b>Keluar</b> di dalam aplikasi agar akun selalu siap dipakai.</span>
+          <span><b>Sesi &amp; Keamanan:</b> Sesi perangkat otomatis dilepas dalam <b>5 detik</b> saat dilepas/logout, dan gunakan tombol <b>Keluar</b> di dalam aplikasi agar akun selalu siap dipakai.</span>
         </div>
         <div class="space-y-2 pt-1">
           <div class="grid grid-cols-2 gap-2">
@@ -178,8 +179,8 @@
               Daftar Akun Baru
             </button>
           </div>
-          <button type="button" onclick="closeWelcomePopup()" class="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
-            Tutup &amp; Lanjut ke Aplikasi
+          <button type="button" onclick="closeWelcomePopup()" class="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold transition">
+            Tutup &amp; Lanjutkan
           </button>
         </div>
       </div>
@@ -210,7 +211,7 @@
         <div>
           <span class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-400 text-slate-950">PENDAFTARAN BARU</span>
           <h3 class="text-base sm:text-lg font-extrabold mt-0.5">Daftar Akun Ojekin Warga 46</h3>
-          <p class="text-[11px] text-blue-100">PIN 6-Digit otomatis dibuat setelah pendaftaran</p>
+          <p class="text-[11px] text-blue-100">PIN 6-Digit acak unik otomatis dibuat setelah pendaftaran</p>
         </div>
         <button type="button" onclick="closeModal('unifiedRegisterModal')" class="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
@@ -261,7 +262,7 @@
       <div class="flex items-center justify-between mb-3">
         <div>
           <h3 id="mapPickerTitle" class="text-base sm:text-lg font-extrabold text-slate-900">Pilih Titik Lokasi di Peta</h3>
-          <p class="text-xs text-slate-500">Geser pin biru atau ketuk langsung pada peta, lalu tekan Konfirmasi Titik</p>
+          <p class="text-xs text-slate-500">Geser pin atau ketuk langsung pada peta, lalu tekan Konfirmasi Titik</p>
         </div>
         <button type="button" onclick="closeMapPicker()" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
@@ -511,9 +512,9 @@
 
   <script>
     // =========================================================================
-    // 1. FIREBASE FIRESTORE COLLECTIONS + LOCAL STORAGE REAL-TIME SYNC ENGINE
+    // 1. MULTI-DOCUMENT FIREBASE FIRESTORE ('ojekin46_v2') + URL PAIRING SYNC
     // =========================================================================
-    const FIREBASE_CONFIG = {
+    const DEFAULT_FIREBASE_CONFIG = {
       apiKey: "AIzaSyDemoOjekinWarga46Key",
       authDomain: "ojekin-warga-46.firebaseapp.com",
       projectId: "ojekin-warga-46",
@@ -522,27 +523,48 @@
       appId: "1:462026462026:web:ojekinwarga46"
     };
 
-    const FIRESTORE_COLS = {
-      config: 'ojekin46_config',
-      users: 'ojekin46_users',
-      orders: 'ojekin46_orders',
-      transactions: 'ojekin46_transactions',
-      stores: 'ojekin46_stores',
-      sales: 'ojekin46_sales',
-      payouts: 'ojekin46_payouts',
-      commissions: 'ojekin46_commissions',
-      sessions: 'ojekin46_sessions'
-    };
-
-    const STORAGE_KEY = 'OJEKIN_WARGA_46_STATE_V5';
+    const FB_CONFIG_STORAGE_KEY = 'ojekin46_fb_config';
+    const STORAGE_KEY = 'OJEKIN_WARGA_46_STATE_V6';
     const WELCOME_DISMISSED_SESSION_KEY = 'OJEKIN_WARGA_46_WELCOME_DISMISSED';
     const DEVICE_SESSION_ID = 'DEV_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now();
     const SESSION_RELEASE_SECONDS = 5;
+    const FIRESTORE_V2_COL = 'ojekin46_v2';
 
     const STORE_CATEGORIES = [
       'Makanan', 'Minuman', 'Laundry', 'Apotik', 'Sembako',
       'Toko Kue', 'Refleksi', 'Clean Home', 'Toko Matrial/Bangunan', 'Lain-lain'
     ];
+
+    function parseUrlPairingFirebaseConfig() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const fbParam = params.get('fb');
+        if (fbParam) {
+          const decoded = atob(decodeURIComponent(fbParam));
+          const parsed = JSON.parse(decoded);
+          if (parsed && parsed.projectId && parsed.apiKey) {
+            localStorage.setItem(FB_CONFIG_STORAGE_KEY, JSON.stringify(parsed));
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function getActiveFirebaseConfig() {
+      const fromUrl = parseUrlPairingFirebaseConfig();
+      if (fromUrl) return fromUrl;
+      try {
+        const raw = localStorage.getItem(FB_CONFIG_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.projectId && parsed.apiKey) return parsed;
+        }
+      } catch (e) {}
+      return DEFAULT_FIREBASE_CONFIG;
+    }
+
+    let activeFirebaseConfig = getActiveFirebaseConfig();
 
     function buildDefaultState() {
       return {
@@ -569,7 +591,8 @@
             { id: 'pay-1', provider: 'BCA', accountNumber: '8840462026', accountHolder: 'Ojekin Warga 46 Nusantara', active: true },
             { id: 'pay-2', provider: 'GoPay', accountNumber: '081246462026', accountHolder: 'Ojekin Warga 46', active: true },
             { id: 'pay-3', provider: 'BRI', accountNumber: '013901004620531', accountHolder: 'Ojekin Warga 46', active: true }
-          ]
+          ],
+          updatedAt: new Date().toISOString()
         },
         users: [
           {
@@ -682,17 +705,18 @@
 
     let appState = loadLocalState();
     let firestoreDb = null;
+    let firestoreUnsubscribers = [];
     let firestoreStatus = {
       connected: false,
       lastSnapshotAt: '',
       lastError: '',
-      projectId: FIREBASE_CONFIG.projectId,
-      initialSnapshotReceived: false
+      projectId: activeFirebaseConfig.projectId,
+      initialDocsLoaded: 0
     };
 
     function loadLocalState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('OJEKIN_WARGA_46_STATE_V4');
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('OJEKIN_WARGA_46_STATE_V5');
         if (raw) {
           const parsed = JSON.parse(raw);
           const def = buildDefaultState();
@@ -706,134 +730,246 @@
       return buildDefaultState();
     }
 
-    function pushStructuredCollectionsToFirestore(stateObj) {
-      if (!firestoreDb) return;
-      const batch = firestoreDb.batch();
-      const cfgRef = firestoreDb.collection(FIRESTORE_COLS.config).doc('global');
-      batch.set(cfgRef, {
-        settings: stateObj.settings || {},
-        deviceLocks: stateObj.deviceLocks || {},
-        lastSyncAt: stateObj.lastSyncAt || new Date().toISOString(),
-        lastSyncActor: stateObj.lastSyncActor || 'SYSTEM'
-      }, { merge: true });
-
-      const mirrorMap = [
-        { col: FIRESTORE_COLS.users, items: stateObj.users || [] },
-        { col: FIRESTORE_COLS.orders, items: stateObj.orders || [] },
-        { col: FIRESTORE_COLS.transactions, items: stateObj.balanceRequests || [] },
-        { col: FIRESTORE_COLS.stores, items: stateObj.stores || [] },
-        { col: FIRESTORE_COLS.sales, items: stateObj.salesAcquisitions || [] },
-        { col: FIRESTORE_COLS.payouts, items: stateObj.partnerPayouts || [] },
-        { col: FIRESTORE_COLS.commissions, items: stateObj.cashCommissionBills || [] }
-      ];
-
-      mirrorMap.forEach(({ col, items }) => {
-        items.slice(0, 40).forEach((item) => {
-          if (item && item.id) {
-            batch.set(firestoreDb.collection(col).doc(String(item.id)), item, { merge: true });
-          }
-        });
-      });
-
-      batch.commit().catch((err) => {
-        firestoreStatus.lastError = err && err.message ? err.message : 'Gagal tulis batch Firestore';
-      });
-    }
-
-    function saveState(actorLabel = 'APP') {
-      appState.lastSyncAt = new Date().toISOString();
-      appState.lastSyncActor = actorLabel;
+    function persistLocalOnly() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
       } catch (e) {}
-      if (firestoreDb) {
-        firestoreDb.collection('ojekin_warga_46').doc('global_state').set(appState)
+    }
+
+    function saveState(actorLabel = 'APP') {
+      const nowIso = new Date().toISOString();
+      appState.lastSyncAt = nowIso;
+      appState.lastSyncActor = actorLabel;
+      appState.settings.updatedAt = nowIso;
+      persistLocalOnly();
+
+      if (!firestoreDb) return;
+      try {
+        const colRef = firestoreDb.collection(FIRESTORE_V2_COL);
+        const batch = firestoreDb.batch();
+
+        batch.set(colRef.doc('config'), {
+          settings: appState.settings,
+          lastSyncAt: nowIso,
+          lastSyncActor: actorLabel
+        }, { merge: true });
+
+        batch.set(colRef.doc('users'), {
+          items: appState.users,
+          updatedAt: nowIso
+        }, { merge: true });
+
+        batch.set(colRef.doc('stores'), {
+          items: appState.stores,
+          updatedAt: nowIso
+        }, { merge: true });
+
+        batch.set(colRef.doc('orders'), {
+          items: appState.orders,
+          updatedAt: nowIso
+        }, { merge: true });
+
+        batch.set(colRef.doc('finance'), {
+          balanceRequests: appState.balanceRequests,
+          partnerPayouts: appState.partnerPayouts,
+          commissionBills: appState.cashCommissionBills || [],
+          updatedAt: nowIso
+        }, { merge: true });
+
+        batch.set(colRef.doc('sales'), {
+          salesAcquisitions: appState.salesAcquisitions,
+          updatedAt: nowIso
+        }, { merge: true });
+
+        batch.set(colRef.doc('locks'), {
+          deviceLocks: appState.deviceLocks || {},
+          updatedAt: nowIso
+        }, { merge: true });
+
+        batch.commit()
           .then(() => {
             firestoreStatus.connected = true;
             firestoreStatus.lastError = '';
           })
           .catch((err) => {
-            firestoreStatus.lastError = err && err.message ? err.message : 'Error sinkronisasi Firestore';
+            firestoreStatus.connected = false;
+            firestoreStatus.lastError = err && err.message ? err.message : 'Mode Lokal (Siap Cloud)';
           });
-        pushStructuredCollectionsToFirestore(appState);
+      } catch (err) {
+        firestoreStatus.connected = false;
+        firestoreStatus.lastError = err && err.message ? err.message : 'Mode Lokal (Siap Cloud)';
       }
     }
 
-    function applyRemoteState(remote, isInitialSnapshot = false) {
-      if (!remote || !remote.users) return;
+    function handleDocSnapshotUpdate(docId, data, isInitialFromCache) {
+      if (!data) return;
       const def = buildDefaultState();
-      appState = {
-        ...def,
-        ...remote,
-        settings: { ...def.settings, ...(remote.settings || {}) }
-      };
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (e) {}
-      syncLoggedInUserRefs();
-      syncWelcomePopupBranding();
-      if (ojekDraft.pickupCoords && ojekDraft.dropoffCoords && ojekDraft.distanceKm > 0) {
-        recalculateOjekDraftFromSettings();
+      const prevPendingFinCount =
+        (appState.balanceRequests || []).filter(r => r.status === 'PENDING').length +
+        (appState.partnerPayouts || []).filter(p => p.status === 'PENDING').length;
+
+      if (docId === 'config' && data.settings) {
+        appState.settings = { ...def.settings, ...data.settings };
+        if (data.lastSyncAt) appState.lastSyncAt = data.lastSyncAt;
+        if (data.lastSyncActor) appState.lastSyncActor = data.lastSyncActor;
+        syncWelcomePopupBranding();
+        if (ojekDraft.pickupCoords && ojekDraft.dropoffCoords && ojekDraft.distanceKm > 0) {
+          recalculateOjekDraftFromSettings();
+        }
+      } else if (docId === 'users' && Array.isArray(data.items)) {
+        appState.users = data.items;
+        syncLoggedInUserRefs();
+      } else if (docId === 'stores' && Array.isArray(data.items)) {
+        appState.stores = data.items;
+      } else if (docId === 'orders' && Array.isArray(data.items)) {
+        appState.orders = data.items;
+      } else if (docId === 'finance') {
+        if (Array.isArray(data.balanceRequests)) appState.balanceRequests = data.balanceRequests;
+        if (Array.isArray(data.partnerPayouts)) appState.partnerPayouts = data.partnerPayouts;
+        if (Array.isArray(data.commissionBills)) appState.cashCommissionBills = data.commissionBills;
+      } else if (docId === 'sales' && Array.isArray(data.salesAcquisitions)) {
+        appState.salesAcquisitions = data.salesAcquisitions;
+      } else if (docId === 'locks' && data.deviceLocks) {
+        appState.deviceLocks = data.deviceLocks;
       }
-      if (!isInitialSnapshot && firestoreStatus.initialSnapshotReceived) {
-        checkIncomingEventsAfterSync();
+
+      persistLocalOnly();
+
+      if (!isInitialFromCache && firestoreStatus.initialDocsLoaded >= 7) {
+        checkIncomingEventsAfterSync(prevPendingFinCount);
       } else {
         uiState.lastChatCount = appState.orders.reduce((s, o) => s + (o.messages ? o.messages.length : 0), 0);
-        firestoreStatus.initialSnapshotReceived = true;
       }
+
       if (!isUserTypingInInput()) {
         renderApp();
       }
     }
 
     function initCloudListener() {
+      firestoreUnsubscribers.forEach(unsub => { try { unsub(); } catch (e) {} });
+      firestoreUnsubscribers = [];
+      firestoreStatus.initialDocsLoaded = 0;
+
       try {
-        if (window.firebase && FIREBASE_CONFIG.apiKey) {
-          if (!firebase.apps.length) {
-            firebase.initializeApp(FIREBASE_CONFIG);
+        if (window.firebase && activeFirebaseConfig && activeFirebaseConfig.apiKey && activeFirebaseConfig.projectId) {
+          const appName = 'ojekin46_' + activeFirebaseConfig.projectId;
+          let fbApp = firebase.apps.find(a => a.name === appName);
+          if (!fbApp) {
+            fbApp = firebase.initializeApp(activeFirebaseConfig, appName);
           }
-          firestoreDb = firebase.firestore();
-          firestoreDb.collection('ojekin_warga_46').doc('global_state').onSnapshot(
-            (doc) => {
-              firestoreStatus.connected = true;
-              firestoreStatus.lastSnapshotAt = new Date().toLocaleTimeString('id-ID');
-              firestoreStatus.lastError = '';
-              if (doc.exists) {
-                const isFirst = !firestoreStatus.initialSnapshotReceived;
-                applyRemoteState(doc.data(), isFirst);
-              } else {
-                firestoreStatus.initialSnapshotReceived = true;
-                saveState('INIT_CLOUD');
+          firestoreDb = fbApp.firestore();
+          firestoreStatus.projectId = activeFirebaseConfig.projectId;
+
+          const docNames = ['config', 'users', 'stores', 'orders', 'finance', 'sales', 'locks'];
+          const colRef = firestoreDb.collection(FIRESTORE_V2_COL);
+
+          docNames.forEach((docId) => {
+            const unsub = colRef.doc(docId).onSnapshot(
+              (snap) => {
+                firestoreStatus.connected = true;
+                firestoreStatus.lastSnapshotAt = new Date().toLocaleTimeString('id-ID');
+                firestoreStatus.lastError = '';
+                const isFirstLoad = firestoreStatus.initialDocsLoaded < 7;
+                if (isFirstLoad) firestoreStatus.initialDocsLoaded += 1;
+
+                if (snap.exists) {
+                  handleDocSnapshotUpdate(docId, snap.data(), isFirstLoad);
+                } else {
+                  saveState('INIT_V2_' + docId.toUpperCase());
+                }
+              },
+              (err) => {
+                firestoreStatus.connected = false;
+                firestoreStatus.lastError = err && err.message ? err.message : 'Mode Lokal (Siap Cloud)';
+                renderApp();
               }
-            },
-            (err) => {
-              firestoreStatus.connected = false;
-              firestoreStatus.lastError = err && err.message ? err.message : 'Firestore offline / mode lokal aktif';
-            }
-          );
+            );
+            firestoreUnsubscribers.push(unsub);
+          });
         }
       } catch (e) {
         firestoreStatus.connected = false;
-        firestoreStatus.lastError = e && e.message ? e.message : 'Inisialisasi Firebase lokal';
+        firestoreStatus.lastError = e && e.message ? e.message : 'Mode Lokal (Siap Cloud)';
       }
 
       window.addEventListener('storage', (ev) => {
         if (ev.key === STORAGE_KEY && ev.newValue) {
           try {
-            applyRemoteState(JSON.parse(ev.newValue), false);
+            const parsed = JSON.parse(ev.newValue);
+            const def = buildDefaultState();
+            const prevPending =
+              (appState.balanceRequests || []).filter(r => r.status === 'PENDING').length +
+              (appState.partnerPayouts || []).filter(p => p.status === 'PENDING').length;
+            appState = { ...def, ...parsed, settings: { ...def.settings, ...(parsed.settings || {}) } };
+            syncLoggedInUserRefs();
+            syncWelcomePopupBranding();
+            if (ojekDraft.pickupCoords && ojekDraft.dropoffCoords && ojekDraft.distanceKm > 0) {
+              recalculateOjekDraftFromSettings();
+            }
+            checkIncomingEventsAfterSync(prevPending);
+            if (!isUserTypingInInput()) renderApp();
           } catch (e) {}
         }
       });
     }
 
     function manualForceSyncNow() {
-      saveState('MANUAL_SYNC');
+      saveState('MANUAL_SYNC_TEST');
       showToast(
-        'Sinkronisasi Dijalankan',
+        firestoreStatus.connected ? 'Cloud Tersinkron!' : 'Mode Lokal (Siap Cloud)',
         firestoreStatus.connected
-          ? 'Data & pengaturan Master Admin terkirim ke Firestore & seluruh perangkat.'
-          : 'Data tersimpan lokal & siap sinkron begitu koneksi Firestore aktif.',
-        'success'
+          ? `Seluruh 7 dokumen 'ojekin46_v2' pada proyek ${firestoreStatus.projectId} berhasil disinkronkan.`
+          : 'Data tersimpan lokal. Masukkan Firebase Config valid untuk sinkronisasi cloud HP & PC.',
+        firestoreStatus.connected ? 'success' : 'info'
       );
       renderApp();
+    }
+
+    function adminSaveFirebaseConfig(e) {
+      e.preventDefault();
+      const raw = document.getElementById('firebaseConfigJsonInput').value.trim();
+      if (!raw) {
+        localStorage.removeItem(FB_CONFIG_STORAGE_KEY);
+        activeFirebaseConfig = DEFAULT_FIREBASE_CONFIG;
+        initCloudListener();
+        showToast('Config Direset', 'Kembali menggunakan konfigurasi Firebase bawaan.', 'info');
+        renderApp();
+        return;
+      }
+      try {
+        const cleaned = raw.replace(/^[^{]*/, '').replace(/[^}]*$/, '');
+        const parsed = JSON.parse(cleaned);
+        if (!parsed.apiKey || !parsed.projectId) {
+          showToast('JSON Tidak Lengkap', 'Pastikan JSON berisi minimal apiKey dan projectId.', 'error');
+          return;
+        }
+        localStorage.setItem(FB_CONFIG_STORAGE_KEY, JSON.stringify(parsed));
+        activeFirebaseConfig = parsed;
+        initCloudListener();
+        saveState('FB_CONFIG_UPDATED');
+        showToast('Firebase Config Tersimpan!', `Terhubung ke proyek ${parsed.projectId}.`, 'success');
+        renderApp();
+      } catch (err) {
+        showToast('Format JSON Salah', 'Tempel objek JSON firebaseConfig yang valid.', 'error');
+      }
+    }
+
+    function adminCopyPairingLink() {
+      try {
+        const encoded = encodeURIComponent(btoa(JSON.stringify(activeFirebaseConfig)));
+        const baseUrl = window.location.origin + window.location.pathname;
+        const pairUrl = `${baseUrl}?fb=${encoded}`;
+        const tempInput = document.createElement('textarea');
+        tempInput.value = pairUrl;
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        document.execCommand('copy');
+        document.body.removeChild(tempInput);
+        showToast('Link Pairing Disalin!', 'Buka link ini di HP atau PC lain agar otomatis terhubung ke proyek Firebase yang sama.', 'success');
+      } catch (e) {
+        showToast('Gagal Menyalin Link', 'Salin URL dari bilah alamat browser secara manual.', 'error');
+      }
     }
 
     function isUserTypingInInput() {
@@ -882,9 +1018,11 @@
       };
     }
 
-    function calculateShopTariffBreakdown(itemSubtotal) {
+    function calculateShopTariffBreakdown(itemSubtotal, distanceKm = 0) {
       const cfg = getTariffConfig();
-      const deliveryFee = cfg.minFare;
+      const deliveryFee = distanceKm > 0
+        ? Math.max(cfg.minFare, Math.round(cfg.baseRate + distanceKm * cfg.baseRatePerKm))
+        : cfg.minFare;
       const subtotalPlusOngkir = itemSubtotal + deliveryFee;
       const appServiceFee = Math.round(subtotalPlusOngkir * (cfg.customerFeePercent / 100));
       const totalCustomerPay = subtotalPlusOngkir + appServiceFee;
@@ -959,6 +1097,7 @@
       showcaseCart: {},
       showcasePayMethod: 'SALDO',
       showcaseOrderNote: '',
+      showcaseOsrmKm: 0,
       driverOrderSearch: '',
       driverPayFilter: 'ALL',
       driverPageSize: 5,
@@ -981,10 +1120,17 @@
       adminSearch: '',
       adminFilter: 'ALL',
       adminOrderTypeFilter: 'ALL',
+      adminBalFilter: 'ALL',
+      adminBalSearch: '',
+      adminPayoutFilter: 'ALL',
+      adminPayoutSearch: '',
       adminStoreSearch: '',
       adminStoreCategoryFilter: 'ALL',
       adminStorePageSize: 5,
       adminStorePage: 1,
+      adminSalesSearch: '',
+      adminSalesRoleFilter: 'ALL',
+      adminSalesStatusFilter: 'ALL',
       adminReportStart: '',
       adminReportEnd: '',
       editingPaymentAccountId: null,
@@ -1000,7 +1146,9 @@
       regDriverSelfieDataUrl: '',
       regDriverPlateDataUrl: '',
       lastRegisteredAccount: null,
-      sessionCountdownText: '',
+      lockConflictRole: '',
+      lockConflictKey: '',
+      lockConflictSeconds: 0,
       loggedInUsers: {
         CUSTOMER: null,
         DRIVER: null,
@@ -1026,7 +1174,7 @@
     }
 
     // =========================================================================
-    // 4. WELCOME POPUP, BRANDING & CONTROLLED NON-SPAM AUDIO ALARMS
+    // 4. WELCOME POPUP, BRANDING & ANTI-SPAM AUDIO ALARM (4s COOLDOWN)
     // =========================================================================
     function getLogoHtml(sizeClass = 'w-7 h-7') {
       if (appState.settings.logoUrl && appState.settings.logoUrl.trim()) {
@@ -1075,7 +1223,7 @@
       uiState.alarmEnabled = !uiState.alarmEnabled;
       if (uiState.alarmEnabled) {
         playNotificationTone('chat', true);
-        showToast('Alarm Suara Aktif', 'Alarm hanya berbunyi saat ada pesan/aksi baru masuk.', 'success');
+        showToast('Alarm Suara Aktif', 'Alarm hanya berbunyi sekali (cooldown 4 detik) saat ada chat atau pengajuan baru.', 'success');
       } else {
         showToast('Alarm Suara Dimatikan', 'Seluruh bunyi alarm dinonaktifkan.', 'info');
       }
@@ -1085,7 +1233,7 @@
     function playNotificationTone(type = 'chat', forcePlay = false) {
       if (!uiState.alarmEnabled && !forcePlay) return;
       const now = Date.now();
-      if (!forcePlay && now - uiState.lastAlarmPlayedAt < 2500) return;
+      if (!forcePlay && now - uiState.lastAlarmPlayedAt < 4000) return;
       uiState.lastAlarmPlayedAt = now;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1098,20 +1246,20 @@
 
         if (type === 'admin_new_req') {
           osc.type = 'triangle';
-          osc.frequency.setValueAtTime(760, ctx.currentTime);
-          osc.frequency.setValueAtTime(940, ctx.currentTime + 0.12);
-          gain.gain.setValueAtTime(0.16, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.34);
+          osc.frequency.setValueAtTime(740, ctx.currentTime);
+          osc.frequency.setValueAtTime(920, ctx.currentTime + 0.14);
+          gain.gain.setValueAtTime(0.14, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.36);
           osc.start();
-          osc.stop(ctx.currentTime + 0.34);
+          osc.stop(ctx.currentTime + 0.36);
         } else {
           osc.type = 'sine';
-          osc.frequency.setValueAtTime(660, ctx.currentTime);
-          osc.frequency.setValueAtTime(880, ctx.currentTime + 0.1);
-          gain.gain.setValueAtTime(0.15, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+          osc.frequency.setValueAtTime(640, ctx.currentTime);
+          osc.frequency.setValueAtTime(860, ctx.currentTime + 0.12);
+          gain.gain.setValueAtTime(0.14, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.32);
           osc.start();
-          osc.stop(ctx.currentTime + 0.3);
+          osc.stop(ctx.currentTime + 0.32);
         }
       } catch (e) {}
     }
@@ -1135,7 +1283,7 @@
       if (popup) popup.classList.add('hidden');
     }
 
-    function checkIncomingEventsAfterSync() {
+    function checkIncomingEventsAfterSync(prevPendingFinCount = 0) {
       const totalMsgs = appState.orders.reduce((sum, o) => sum + (o.messages ? o.messages.length : 0), 0);
       if (totalMsgs > uiState.lastChatCount) {
         let latestOrder = null;
@@ -1147,7 +1295,7 @@
             break;
           }
         }
-        if (lastMsg && latestOrder && lastMsg.senderRole !== uiState.activePortal) {
+        if (lastMsg && latestOrder && lastMsg.senderRole !== uiState.activePortal && uiState.activePortal !== 'FRONT') {
           playNotificationTone('chat', false);
           uiState.pendingChatToastOrderId = latestOrder.id;
           showIncomingChatPopup(latestOrder.id, lastMsg.senderName, lastMsg.senderRole, lastMsg.text, lastMsg.time);
@@ -1155,6 +1303,15 @@
         }
       }
       uiState.lastChatCount = totalMsgs;
+
+      const curPendingFinCount =
+        (appState.balanceRequests || []).filter(r => r.status === 'PENDING').length +
+        (appState.partnerPayouts || []).filter(p => p.status === 'PENDING').length;
+
+      if (curPendingFinCount > prevPendingFinCount && uiState.activePortal === 'ADMIN') {
+        playNotificationTone('admin_new_req', false);
+        showToast('Pengajuan Saldo/Pencairan Baru!', 'Ada pengajuan Top-Up / Tarik / Pencairan baru masuk untuk diverifikasi.', 'info');
+      }
     }
 
     function handleToastClick() {
@@ -1298,33 +1455,39 @@
     }
 
     // =========================================================================
-    // 6. 5-SECOND AUTO-RELEASE SESSION ENGINE & AUTHENTICATION
+    // 6. 5-SECOND AUTO-RELEASE SINGLE-DEVICE LOCK & AUTHENTICATION
     // =========================================================================
     let sessionReleaseCountdownTimer = null;
 
-    function startFiveSecondSessionRelease(accountKey, onReleasedCallback) {
+    function startFiveSecondSessionRelease(accountKey, roleForUi = '', onReleasedCallback = null) {
       clearInterval(sessionReleaseCountdownTimer);
       let remaining = SESSION_RELEASE_SECONDS;
-      uiState.sessionCountdownText = `Melepas sesi perangkat otomatis dalam ${remaining} detik...`;
-      showToast('Melepas Sesi Perangkat...', uiState.sessionCountdownText, 'info');
+      uiState.lockConflictKey = accountKey;
+      uiState.lockConflictRole = roleForUi;
+      uiState.lockConflictSeconds = remaining;
 
       if (appState.deviceLocks && appState.deviceLocks[accountKey]) {
         appState.deviceLocks[accountKey].releasingAt = Date.now();
-        appState.deviceLocks[accountKey].releaseInSec = SESSION_RELEASE_SECONDS;
-        saveState('SESSION_5S_RELEASE');
+        saveState('SESSION_5S_COUNTDOWN');
       }
+
+      updateLockCountdownDom(roleForUi, remaining);
 
       sessionReleaseCountdownTimer = setInterval(() => {
         remaining -= 1;
+        uiState.lockConflictSeconds = Math.max(0, remaining);
         if (remaining > 0) {
-          uiState.sessionCountdownText = `Melepas sesi perangkat otomatis dalam ${remaining} detik...`;
+          updateLockCountdownDom(roleForUi, remaining);
         } else {
           clearInterval(sessionReleaseCountdownTimer);
-          uiState.sessionCountdownText = '';
+          uiState.lockConflictKey = '';
+          uiState.lockConflictSeconds = 0;
           if (appState.deviceLocks && appState.deviceLocks[accountKey]) {
             delete appState.deviceLocks[accountKey];
             saveState('SESSION_RELEASED_5S');
           }
+          hideLockWarningDom(roleForUi);
+          showToast('Kunci Perangkat Dilepas', 'Sesi perangkat lama telah dilepas. Silakan klik Masuk sekarang.', 'success');
           if (typeof onReleasedCallback === 'function') {
             onReleasedCallback();
           }
@@ -1332,7 +1495,33 @@
       }, 1000);
     }
 
-    function checkAndLockDevice(accountKey) {
+    function forceReleaseDeviceLockNow(accountKey, roleForUi = '') {
+      clearInterval(sessionReleaseCountdownTimer);
+      uiState.lockConflictKey = '';
+      uiState.lockConflictSeconds = 0;
+      if (appState.deviceLocks && appState.deviceLocks[accountKey]) {
+        delete appState.deviceLocks[accountKey];
+        saveState('FORCE_RELEASE_LOCK_NOW');
+      }
+      hideLockWarningDom(roleForUi);
+      showToast('Kunci Perangkat Dilepas Sekarang', 'Sesi lama berhasil dilepas & tersinkron ke Firestore. Silakan login kembali.', 'success');
+    }
+
+    function updateLockCountdownDom(roleForUi, sec) {
+      if (!roleForUi) return;
+      const box = document.getElementById(`doubleLoginWarningBox_${roleForUi}`);
+      const cnt = document.getElementById(`lockCountdownNum_${roleForUi}`);
+      if (box) box.classList.remove('hidden');
+      if (cnt) cnt.textContent = String(sec);
+    }
+
+    function hideLockWarningDom(roleForUi) {
+      if (!roleForUi) return;
+      const box = document.getElementById(`doubleLoginWarningBox_${roleForUi}`);
+      if (box) box.classList.add('hidden');
+    }
+
+    function checkAndLockDevice(accountKey, roleForUi = '') {
       const locks = appState.deviceLocks || {};
       const existing = locks[accountKey];
       if (existing && existing.deviceId !== DEVICE_SESSION_ID) {
@@ -1340,12 +1529,18 @@
         if (releasingAgeSec >= SESSION_RELEASE_SECONDS) {
           delete appState.deviceLocks[accountKey];
         } else {
-          const ccPhone = appState.settings.callCenters[0]?.phone || '0812-4646-2026';
-          showToast(
-            'Sesi Perangkat Sedang Aktif',
-            `Sesi akan otomatis lepas dalam ${Math.max(1, Math.ceil(SESSION_RELEASE_SECONDS - releasingAgeSec))} detik saat dilepas/keluar, atau hubungi Call Center (${ccPhone}).`,
-            'error'
-          );
+          uiState.lockConflictKey = accountKey;
+          uiState.lockConflictRole = roleForUi;
+          uiState.lockConflictSeconds = SESSION_RELEASE_SECONDS;
+          const warnBox = document.getElementById(`doubleLoginWarningBox_${roleForUi}`);
+          if (warnBox) {
+            warnBox.classList.remove('hidden');
+            const btn = document.getElementById(`forceReleaseLockBtn_${roleForUi}`);
+            if (btn) {
+              btn.onclick = () => forceReleaseDeviceLockNow(accountKey, roleForUi);
+            }
+          }
+          startFiveSecondSessionRelease(accountKey, roleForUi);
           return false;
         }
       }
@@ -1428,6 +1623,27 @@
       openModal('portalAuthModal');
     }
 
+    function renderSingleDeviceWarningHtml(role) {
+      return `
+        <div id="doubleLoginWarningBox_${role}" class="hidden p-3.5 rounded-2xl bg-rose-50 border-2 border-rose-300 text-xs text-rose-900 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-extrabold text-rose-800">Akun Sedang Aktif di Perangkat Lain!</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-rose-600 text-white font-black text-[11px]">
+              <span id="lockCountdownNum_${role}">5</span> dtk
+            </span>
+          </div>
+          <p class="text-[11px] leading-snug">
+            Hitung mundur otomatis melepas kunci perangkat dalam <b>5 detik (5, 4, 3, 2, 1)</b>, atau tekan tombol di bawah untuk langsung melepas sesi lama sekarang:
+          </p>
+          <button type="button" id="forceReleaseLockBtn_${role}"
+            onclick="forceReleaseDeviceLockNow(uiState.lockConflictKey, '${role}')"
+            class="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold transition">
+            Lepas Kunci Perangkat Sekarang (Otomatis 5 Detik)
+          </button>
+        </div>
+      `;
+    }
+
     function renderCustomerAuthModalContent(subTab = 'login') {
       const isLogin = subTab === 'login';
       const regSuccess = uiState.lastRegisteredAccount && uiState.lastRegisteredAccount.role === 'CUSTOMER'
@@ -1448,10 +1664,7 @@
           </div>
 
           ${isLogin ? `
-            <div id="doubleLoginWarningBox_CUSTOMER" class="hidden p-3 rounded-2xl bg-rose-50 border border-rose-200 text-[11px] text-rose-800 space-y-1">
-              <p class="font-extrabold">Info Sesi Perangkat (Otomatis Lepas 5 Detik):</p>
-              <p>Sesi perangkat otomatis dilepas dalam <b>5 detik</b> saat dilepas/logout. Klik tombol <b>Keluar</b> di dalam aplikasi sebelum menutup perangkat.</p>
-            </div>
+            ${renderSingleDeviceWarningHtml('CUSTOMER')}
             <form onsubmit="handleCustomerLogin(event)" class="space-y-3">
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">Nomor HP atau Nama</label>
@@ -1506,10 +1719,7 @@
     function renderPartnerLoginModalForm(role, title) {
       return `
         <div class="space-y-3.5">
-          <div id="doubleLoginWarningBox_${role}" class="hidden p-3 rounded-2xl bg-rose-50 border border-rose-200 text-[11px] text-rose-800 space-y-1">
-            <p class="font-extrabold">Info Sesi Perangkat (Otomatis Lepas 5 Detik):</p>
-            <p>Sesi perangkat otomatis dilepas dalam <b>5 detik</b> saat dilepas/logout. Klik tombol <b>Keluar</b> di dalam aplikasi sebelum menutup perangkat.</p>
-          </div>
+          ${renderSingleDeviceWarningHtml(role)}
           <form onsubmit="handlePartnerLogin(event, '${role}')" class="space-y-3">
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Nomor HP atau Nama Terdaftar</label>
@@ -1661,7 +1871,11 @@
         return;
       }
 
-      const pin = generateSixDigitPin();
+      let pin = generateSixDigitPin();
+      while (appState.users.some(u => String(u.pin) === pin)) {
+        pin = generateSixDigitPin();
+      }
+
       const newUser = {
         id: `usr-${role.toLowerCase()}-${Date.now()}`,
         role,
@@ -1746,12 +1960,10 @@
         return;
       }
       if (user.status === 'SUSPENDED') {
-        showToast('Akun Dinonaktifkan', 'Akun Anda sedang ditangguhkan. Hubungi Call Center.', 'error');
+        showToast('Akun Dinonaktifkan', 'Akun Anda sedang ditangguhkan (DISABLED) oleh Master Admin. Hubungi Call Center.', 'error');
         return;
       }
-      if (!checkAndLockDevice('CUSTOMER_' + user.id)) {
-        const warn = document.getElementById('doubleLoginWarningBox_CUSTOMER');
-        if (warn) warn.classList.remove('hidden');
+      if (!checkAndLockDevice('CUSTOMER_' + user.id, 'CUSTOMER')) {
         return;
       }
 
@@ -1768,9 +1980,12 @@
       const lockKey = u ? 'CUSTOMER_' + u.id : '';
       uiState.loggedInUsers.CUSTOMER = null;
       uiState.activePortal = 'FRONT';
+      destroyOjekMiniMap();
       renderApp();
       if (lockKey) {
-        startFiveSecondSessionRelease(lockKey);
+        startFiveSecondSessionRelease(lockKey, '', () => {
+          showToast('Sesi Dilepas', 'Sesi Customer otomatis dilepas setelah 5 detik.', 'info');
+        });
       }
     }
 
@@ -1791,12 +2006,10 @@
         return;
       }
       if (user.status === 'SUSPENDED') {
-        showToast('Akun Ditangguhkan', 'Hubungi Master Admin atau Call Center.', 'error');
+        showToast('Akun Dinonaktifkan', 'Akun mitra Anda berstatus DISABLED oleh Master Admin. Hubungi Call Center.', 'error');
         return;
       }
-      if (!checkAndLockDevice(`${role}_${user.id}`)) {
-        const warn = document.getElementById(`doubleLoginWarningBox_${role}`);
-        if (warn) warn.classList.remove('hidden');
+      if (!checkAndLockDevice(`${role}_${user.id}`, role)) {
         return;
       }
 
@@ -1814,7 +2027,9 @@
       uiState.activePortal = 'FRONT';
       renderApp();
       if (lockKey) {
-        startFiveSecondSessionRelease(lockKey);
+        startFiveSecondSessionRelease(lockKey, '', () => {
+          showToast('Sesi Dilepas', `Sesi ${role} otomatis dilepas setelah 5 detik.`, 'info');
+        });
       }
     }
 
@@ -1842,7 +2057,7 @@
     }
 
     // =========================================================================
-    // 7. ADDRESS SEARCH (AUTO-LOCK + CROSS-REGION OSRM + LEAFLET)
+    // 7. ADDRESS SEARCH (AUTO-LOCK + MINI INTERACTIVE LEAFLET MAP + OSRM)
     // =========================================================================
     const ojekDraft = {
       pickupText: '',
@@ -2012,6 +2227,7 @@
         }
 
         const best = results[0];
+        // Menjaga teks lengkap ketikan customer sembari mengunci koordinat teratas otomatis
         lockAddressCoordinates(which, query, best.displayName, best.lat, best.lng, true);
 
         if (box) {
@@ -2060,6 +2276,7 @@
         if (el && el.value !== customerDisplayText) el.value = customerDisplayText;
       }
       updatePointCoordBadges();
+      syncOjekMiniMap();
       calculateCrossRegionRoute();
     }
 
@@ -2090,7 +2307,7 @@
       if (pBadge) {
         if (ojekDraft.pickupCoords) {
           pBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800';
-          pBadge.textContent = `${ojekDraft.pickupAutoLocked ? '✓ Titik Jemput Terkunci Otomatis' : '✓ Titik Jemput Terkunci'} (${ojekDraft.pickupCoords.lat.toFixed(5)}, ${ojekDraft.pickupCoords.lng.toFixed(5)})`;
+          pBadge.textContent = `✓ Terkunci Otomatis (${ojekDraft.pickupCoords.lat.toFixed(5)}, ${ojekDraft.pickupCoords.lng.toFixed(5)})`;
         } else {
           pBadge.className = 'text-[11px] font-semibold text-blue-600';
           pBadge.textContent = 'Belum ada koordinat pin';
@@ -2102,7 +2319,7 @@
           pRefBox.innerHTML = `
             <div class="flex items-center justify-between gap-2">
               <span class="truncate text-[11px] text-emerald-900"><b>Referensi Peta:</b> ${escapeHtml(ojekDraft.pickupMapRef || ojekDraft.pickupText)}</span>
-              <button type="button" onclick="toggleAlternativeSuggestions('pickup')" class="shrink-0 text-[11px] font-bold text-blue-700 underline">Ubah Titik</button>
+              <button type="button" onclick="toggleAlternativeSuggestions('pickup')" class="shrink-0 text-[11px] font-bold text-blue-700 underline">Ubah / Pilih Titik Lain</button>
             </div>
           `;
         } else {
@@ -2113,7 +2330,7 @@
       if (dBadge) {
         if (ojekDraft.dropoffCoords) {
           dBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800';
-          dBadge.textContent = `${ojekDraft.dropoffAutoLocked ? '✓ Titik Tujuan Terkunci Otomatis' : '✓ Titik Tujuan Terkunci'} (${ojekDraft.dropoffCoords.lat.toFixed(5)}, ${ojekDraft.dropoffCoords.lng.toFixed(5)})`;
+          dBadge.textContent = `✓ Terkunci Otomatis (${ojekDraft.dropoffCoords.lat.toFixed(5)}, ${ojekDraft.dropoffCoords.lng.toFixed(5)})`;
         } else {
           dBadge.className = 'text-[11px] font-semibold text-sky-700';
           dBadge.textContent = 'Belum ada koordinat pin';
@@ -2125,12 +2342,104 @@
           dRefBox.innerHTML = `
             <div class="flex items-center justify-between gap-2">
               <span class="truncate text-[11px] text-emerald-900"><b>Referensi Peta:</b> ${escapeHtml(ojekDraft.dropoffMapRef || ojekDraft.dropoffText)}</span>
-              <button type="button" onclick="toggleAlternativeSuggestions('dropoff')" class="shrink-0 text-[11px] font-bold text-blue-700 underline">Ubah Titik</button>
+              <button type="button" onclick="toggleAlternativeSuggestions('dropoff')" class="shrink-0 text-[11px] font-bold text-blue-700 underline">Ubah / Pilih Titik Lain</button>
             </div>
           `;
         } else {
           dRefBox.classList.add('hidden');
         }
+      }
+    }
+
+    // Mini Interactive Leaflet Map with Draggable Blue (Pickup) & Red (Dropoff) Markers
+    let ojekMiniMap = null;
+    let ojekPickupMarker = null;
+    let ojekDropoffMarker = null;
+    let ojekRouteLine = null;
+
+    function createColoredPinIcon(hexColor) {
+      return L.divIcon({
+        className: 'custom-leaflet-pin',
+        html: `<div style="width:24px;height:24px;border-radius:9999px;background:${hexColor};border:3px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.35);"></div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
+      });
+    }
+
+    function destroyOjekMiniMap() {
+      if (ojekMiniMap) {
+        try { ojekMiniMap.remove(); } catch (e) {}
+        ojekMiniMap = null;
+        ojekPickupMarker = null;
+        ojekDropoffMarker = null;
+        ojekRouteLine = null;
+      }
+    }
+
+    function syncOjekMiniMap() {
+      const container = document.getElementById('ojekMiniMapContainer');
+      if (!container || !window.L) return;
+
+      const defaultCenter = [-6.2244, 106.9796];
+      if (!ojekMiniMap || ojekMiniMap._container !== container) {
+        destroyOjekMiniMap();
+        ojekMiniMap = L.map(container).setView(defaultCenter, 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap'
+        }).addTo(ojekMiniMap);
+      }
+
+      if (ojekDraft.pickupCoords) {
+        const ll = [ojekDraft.pickupCoords.lat, ojekDraft.pickupCoords.lng];
+        if (!ojekPickupMarker) {
+          ojekPickupMarker = L.marker(ll, { draggable: true, icon: createColoredPinIcon('#2563eb') }).addTo(ojekMiniMap);
+          ojekPickupMarker.bindTooltip('Titik Jemput (Biru - Geser)', { direction: 'top' });
+          ojekPickupMarker.on('dragend', async () => {
+            const pos = ojekPickupMarker.getLatLng();
+            const addr = await reverseGeocodeCoords(pos.lat, pos.lng);
+            lockAddressCoordinates('pickup', addr, addr, pos.lat, pos.lng, false);
+          });
+        } else {
+          ojekPickupMarker.setLatLng(ll);
+        }
+      } else if (ojekPickupMarker) {
+        ojekPickupMarker.remove();
+        ojekPickupMarker = null;
+      }
+
+      if (ojekDraft.dropoffCoords) {
+        const ll = [ojekDraft.dropoffCoords.lat, ojekDraft.dropoffCoords.lng];
+        if (!ojekDropoffMarker) {
+          ojekDropoffMarker = L.marker(ll, { draggable: true, icon: createColoredPinIcon('#dc2626') }).addTo(ojekMiniMap);
+          ojekDropoffMarker.bindTooltip('Titik Tujuan (Merah - Geser)', { direction: 'top' });
+          ojekDropoffMarker.on('dragend', async () => {
+            const pos = ojekDropoffMarker.getLatLng();
+            const addr = await reverseGeocodeCoords(pos.lat, pos.lng);
+            lockAddressCoordinates('dropoff', addr, addr, pos.lat, pos.lng, false);
+          });
+        } else {
+          ojekDropoffMarker.setLatLng(ll);
+        }
+      } else if (ojekDropoffMarker) {
+        ojekDropoffMarker.remove();
+        ojekDropoffMarker = null;
+      }
+
+      if (ojekRouteLine) {
+        ojekRouteLine.remove();
+        ojekRouteLine = null;
+      }
+
+      if (ojekDraft.pickupCoords && ojekDraft.dropoffCoords) {
+        const p1 = [ojekDraft.pickupCoords.lat, ojekDraft.pickupCoords.lng];
+        const p2 = [ojekDraft.dropoffCoords.lat, ojekDraft.dropoffCoords.lng];
+        ojekRouteLine = L.polyline([p1, p2], { color: '#2563eb', weight: 4, dashArray: '6, 6' }).addTo(ojekMiniMap);
+        ojekMiniMap.fitBounds(L.latLngBounds([p1, p2]), { padding: [35, 35] });
+      } else if (ojekDraft.pickupCoords) {
+        ojekMiniMap.setView([ojekDraft.pickupCoords.lat, ojekDraft.pickupCoords.lng], 15);
+      } else if (ojekDraft.dropoffCoords) {
+        ojekMiniMap.setView([ojekDraft.dropoffCoords.lat, ojekDraft.dropoffCoords.lng], 15);
       }
     }
 
@@ -2229,6 +2538,7 @@
       ojekDraft.appServiceFee = 0;
       ojekDraft.fare = 0;
       updatePointCoordBadges();
+      syncOjekMiniMap();
       updateFareSummaryBox();
     }
 
@@ -2482,7 +2792,7 @@
     }
 
     // =========================================================================
-    // 8. TOP UP, WITHDRAW / PENCAIRAN (ALL ROLES) & STORE SHOWCASE CART
+    // 8. TOP UP, WITHDRAW / PENCAIRAN (ALL ROLES) & STORE SHOWCASE CART (OSRM)
     // =========================================================================
     async function handleProofFileUpload(input) {
       const file = input.files && input.files[0];
@@ -2677,13 +2987,34 @@
       openModal('photoViewerModal');
     }
 
-    function openStoreShowcase(storeId) {
+    async function computeStoreToCustomerOsrmKm(store, customer) {
+      try {
+        const sResults = await fetchMultiSourceGeocode(store.address, undefined);
+        const cResults = customer && customer.address
+          ? await fetchMultiSourceGeocode(customer.address, undefined)
+          : [];
+        if (sResults.length > 0 && cResults.length > 0) {
+          const p1 = sResults[0];
+          const p2 = cResults[0];
+          const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${p1.lng},${p1.lat};${p2.lng},${p2.lat}?overview=false`;
+          const res = await fetch(osrmUrl);
+          const data = await res.json();
+          if (data && data.code === 'Ok' && data.routes && data.routes.length > 0) {
+            return Math.max(1, +(data.routes[0].distance / 1000).toFixed(1));
+          }
+        }
+      } catch (e) {}
+      return 0;
+    }
+
+    async function openStoreShowcase(storeId) {
       const store = appState.stores.find(s => s.id === storeId);
       if (!store) return;
 
       uiState.showcaseStoreId = storeId;
       uiState.showcaseCart = {};
       uiState.showcaseOrderNote = '';
+      uiState.showcaseOsrmKm = 0;
 
       document.getElementById('showcaseStoreCategory').textContent = store.category;
       document.getElementById('showcaseStoreName').textContent = store.name;
@@ -2691,6 +3022,13 @@
 
       renderShowcaseBodyAndCart();
       openModal('storeShowcaseModal');
+
+      const customer = uiState.loggedInUsers.CUSTOMER;
+      const km = await computeStoreToCustomerOsrmKm(store, customer);
+      if (uiState.showcaseStoreId === storeId && km > 0) {
+        uiState.showcaseOsrmKm = km;
+        renderShowcaseBodyAndCart();
+      }
     }
 
     function updateShowcaseCartQty(productId, delta) {
@@ -2747,7 +3085,10 @@
       if (totalQty === 0) {
         footer.innerHTML = `<p class="text-xs text-slate-500 text-center">Pilih menu/item di atas untuk mulai memesan dari toko ini.</p>`;
       } else {
-        const shopCalc = calculateShopTariffBreakdown(subtotal);
+        const shopCalc = calculateShopTariffBreakdown(subtotal, uiState.showcaseOsrmKm);
+        const ongkirLabel = uiState.showcaseOsrmKm > 0
+          ? `Ongkir OSRM (${uiState.showcaseOsrmKm} km) ${formatRupiah(shopCalc.deliveryFee)}`
+          : `Ongkir ${formatRupiah(shopCalc.deliveryFee)}`;
         footer.innerHTML = `
           <div class="space-y-2.5">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2760,7 +3101,7 @@
             </div>
             <div class="flex items-center justify-between gap-3">
               <div>
-                <p class="text-[11px] text-slate-500">${totalQty} item (${formatRupiah(subtotal)}) + Ongkir ${formatRupiah(shopCalc.deliveryFee)} + App ${cfg.customerFeePercent}% (${formatRupiah(shopCalc.appServiceFee)})</p>
+                <p class="text-[11px] text-slate-500">${totalQty} item (${formatRupiah(subtotal)}) + ${ongkirLabel} + App ${cfg.customerFeePercent}% (${formatRupiah(shopCalc.appServiceFee)})</p>
                 <p class="text-base font-extrabold text-blue-700">Total: ${formatRupiah(shopCalc.totalCustomerPay)}</p>
               </div>
               <button type="button" onclick="checkoutShowcaseCart()" class="px-5 py-2.5 rounded-xl btn-primary text-xs font-extrabold">
@@ -2788,7 +3129,7 @@
       });
       if (selectedItems.length === 0) return;
 
-      const shopCalc = calculateShopTariffBreakdown(subtotal);
+      const shopCalc = calculateShopTariffBreakdown(subtotal, uiState.showcaseOsrmKm);
       const total = shopCalc.totalCustomerPay;
 
       if (uiState.showcasePayMethod === 'SALDO') {
@@ -2807,6 +3148,7 @@
         merchantId: store.ownerId,
         itemName: selectedItems.join(', '),
         itemPrice: subtotal,
+        distanceKm: uiState.showcaseOsrmKm || 0,
         deliveryFee: shopCalc.deliveryFee,
         baseOngkir: shopCalc.deliveryFee,
         appServiceFee: shopCalc.appServiceFee,
@@ -3151,24 +3493,24 @@
       const targetPhone = document.getElementById('salesTargetPhone').value.trim();
       const targetAddress = document.getElementById('salesTargetAddress').value.trim();
       const phoneNorm = normalizePhone(targetPhone);
-      const nameNorm = targetName.toLowerCase();
 
       if (!targetName || phoneNorm.length < 9 || !targetAddress) {
         showToast('Data Akuisisi Kurang Lengkap', 'Nama, Nomor HP, dan Alamat calon mitra/customer wajib diisi.', 'error');
         return;
       }
 
+      // Anti-duplikasi nomor HP lintas sales untuk mencegah double komisi
       const dupAcq = appState.salesAcquisitions.find(
-        a => normalizePhone(a.targetPhone) === phoneNorm || a.targetName.trim().toLowerCase() === nameNorm
+        a => normalizePhone(a.targetPhone) === phoneNorm
       );
       const dupUser = appState.users.find(
-        u => normalizePhone(u.phone) === phoneNorm || u.name.trim().toLowerCase() === nameNorm
+        u => normalizePhone(u.phone) === phoneNorm
       );
       if (dupAcq || dupUser) {
         const bySales = dupAcq ? ` oleh Sales ${dupAcq.salesName}` : '';
         showToast(
           'Anti-Double Komisi Aktif!',
-          `Nama atau Nomor HP tersebut sudah pernah diinput${bySales} / terdaftar di sistem sehingga tidak bisa diinput ulang.`,
+          `Nomor HP ${targetPhone} sudah pernah diakuisisi${bySales} / terdaftar di sistem sehingga tidak bisa diinput ulang.`,
           'error'
         );
         return;
@@ -3194,8 +3536,25 @@
     }
 
     // -------------------------------------------------------------------------
-    // MASTER ADMIN: EDIT & DELETE USER ACCOUNTS + REAL-TIME SYNC
+    // MASTER ADMIN: ENABLE / DISABLE / EDIT / DELETE USER ACCOUNTS + SYNC
     // -------------------------------------------------------------------------
+    function adminToggleUserStatus(userId) {
+      const u = appState.users.find(x => x.id === userId);
+      if (!u) return;
+      u.status = u.status === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
+      if (u.status === 'SUSPENDED') {
+        releaseDeviceLock(`${u.role}_${u.id}`);
+      }
+      syncLoggedInUserRefs();
+      saveState('ADMIN_TOGGLE_USER_STATUS');
+      showToast(
+        u.status === 'ACTIVE' ? 'Akun Diaktifkan (ENABLED)' : 'Akun Dinonaktifkan (DISABLED)',
+        `Status ${u.name} (${u.role}) kini ${u.status} dan langsung tersinkron ke semua perangkat.`,
+        u.status === 'ACTIVE' ? 'success' : 'info'
+      );
+      renderApp();
+    }
+
     function adminOpenEditUserModal(userId) {
       const u = appState.users.find(x => x.id === userId);
       if (!u) return;
@@ -3216,9 +3575,8 @@
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Status Akun</label>
               <select id="editUserStatus" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm bg-white font-bold">
-                <option value="ACTIVE" ${u.status === 'ACTIVE' ? 'selected' : ''}>ACTIVE</option>
-                <option value="PENDING" ${u.status === 'PENDING' ? 'selected' : ''}>PENDING</option>
-                <option value="SUSPENDED" ${u.status === 'SUSPENDED' ? 'selected' : ''}>SUSPENDED</option>
+                <option value="ACTIVE" ${u.status === 'ACTIVE' ? 'selected' : ''}>ACTIVE (ENABLED)</option>
+                <option value="SUSPENDED" ${u.status === 'SUSPENDED' ? 'selected' : ''}>SUSPENDED (DISABLED)</option>
               </select>
             </div>
           </div>
@@ -3494,8 +3852,8 @@
       recalculateOjekDraftFromSettings();
       saveState('ADMIN_TARIFF');
       showToast(
-        'Tarif & Komisi Tersimpan!',
-        'Perubahan tarif OSRM & komisi Driver, Merchant, serta Sales langsung aktif dan tersinkron ke semua portal.',
+        'Tarif & Komisi Diterapkan ke Semua Portal!',
+        'Seluruh perangkat (HP & PC) otomatis memperbarui kalkulasi tarif & komisi secara real-time.',
         'success'
       );
       renderApp();
@@ -3523,7 +3881,7 @@
       const adminNet = grossApp - salesCut;
 
       box.innerHTML = `
-        <p class="text-xs font-extrabold text-indigo-950 mb-1.5">Simulasi Otomatis (Contoh Rute Ojek ${sampleKm} KM &amp; Komisi Sales dari Pendapatan App):</p>
+        <p class="text-xs font-extrabold text-indigo-950 mb-1.5">Simulasi Otomatis Real-Time (Contoh Rute Ojek ${sampleKm} KM):</p>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
           <div class="p-2.5 rounded-xl bg-white border border-indigo-100">
             <span class="text-slate-500 block">Customer Bayar</span>
@@ -3538,7 +3896,7 @@
           <div class="p-2.5 rounded-xl bg-white border border-indigo-100">
             <span class="text-slate-500 block">Komisi Sales (${slsPct}%)</span>
             <b class="text-sky-700 text-xs">${formatRupiah(salesCut)}</b>
-            <span class="text-[10px] text-slate-400 block">Diambil dari Pendapatan App</span>
+            <span class="text-[10px] text-slate-400 block">Dari Pendapatan App</span>
           </div>
           <div class="p-2.5 rounded-xl bg-white border border-indigo-100">
             <span class="text-slate-500 block">Bersih Master Admin</span>
@@ -3725,10 +4083,8 @@
 
     function adminReleaseUserSession(userId, role) {
       const lockKey = `${role}_${userId}`;
-      startFiveSecondSessionRelease(lockKey, () => {
-        showToast('Sesi Dilepas (5 Detik)', 'Kunci sesi perangkat telah dilepas dan tersinkron ke semua perangkat.', 'success');
-        renderApp();
-      });
+      forceReleaseDeviceLockNow(lockKey, '');
+      renderApp();
     }
 
     function adminViewDriverPhotos(userId) {
@@ -3758,6 +4114,16 @@
       if (prev && dataUrl) {
         prev.innerHTML = `<img src="${escapeHtml(dataUrl)}" alt="Preview Logo" class="w-full h-full object-cover" />`;
       }
+    }
+
+    function adminClearLogo() {
+      appState.settings.logoUrl = '';
+      const urlInput = document.getElementById('adminLogoUrlInput');
+      if (urlInput) urlInput.value = '';
+      saveState('ADMIN_CLEAR_LOGO');
+      syncWelcomePopupBranding();
+      showToast('Logo Direset', 'Logo kembali menggunakan ikon SVG Ojekin Warga 46.', 'info');
+      renderApp();
     }
 
     function adminUpdateLogo(e) {
@@ -3795,7 +4161,7 @@
       const val = document.getElementById('unlockSuperPinInput').value.trim();
       if (val === appState.settings.superMasterPin) {
         uiState.superPinUnlocked = true;
-        showToast('PIN Utama Terverifikasi', 'Anda kini dapat mengubah PIN Admin Master dan PIN Utama.', 'success');
+        showToast('PIN Utama Terverifikasi', 'Anda kini dapat mengubah PIN Login Master Admin.', 'success');
         renderApp();
       } else {
         showToast('PIN Utama Salah', 'Verifikasi PIN Utama gagal.', 'error');
@@ -3806,16 +4172,14 @@
       e.preventDefault();
       if (!uiState.superPinUnlocked) return;
       const newMaster = document.getElementById('newMasterPinInput').value.trim();
-      const newSuper = document.getElementById('newSuperPinInput').value.trim();
-      if (newMaster.length < 4 || newSuper.length < 4) {
+      if (newMaster.length < 4) {
         showToast('PIN Terlalu Pendek', 'Gunakan minimal 4-6 digit angka.', 'error');
         return;
       }
       appState.settings.masterAdminPin = newMaster;
-      appState.settings.superMasterPin = newSuper;
       uiState.superPinUnlocked = false;
       saveState('ADMIN_PINS');
-      showToast('PIN Tersimpan', 'PIN Admin Master & PIN Utama berhasil diperbarui di semua perangkat.', 'success');
+      showToast('PIN Login Master Admin Tersimpan', 'PIN Admin Master baru tersinkron di semua perangkat (PIN Utama tetap terkunci).', 'success');
       renderApp();
     }
 
@@ -3888,11 +4252,11 @@
       XLSX.utils.book_append_sheet(wb, salesSheet, 'Akuisisi_Sales');
 
       XLSX.writeFile(wb, `Laporan_Ojekin_Warga_46_${new Date().toISOString().slice(0, 10)}.xlsx`);
-      showToast('Laporan Excel Diunduh', 'File .xlsx lengkap berhasil diekspor.', 'success');
+      showToast('Laporan Excel Diunduh', 'File .xlsx lengkap multi-sheet berhasil diekspor.', 'success');
     }
 
     // =========================================================================
-    // 11. PERMANENT FRONT-PAGE & PORTAL RENDERERS
+    // 11. PERMANENT LOCKED FRONT-PAGE & 5 PORTAL RENDERERS
     // =========================================================================
     function renderFrontPage() {
       return `
@@ -3910,8 +4274,8 @@
                 </div>
                 <p class="text-xs font-semibold text-blue-600 truncate">Antar Jemput, Lebih Mudah</p>
                 <div class="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700">
-                  <span class="w-2 h-2 rounded-full ${firestoreStatus.connected ? 'bg-emerald-500' : 'bg-blue-500'}"></span>
-                  <span>${firestoreStatus.connected ? 'Cloud Tersinkron' : 'Sinkron Lokal Aktif'}</span>
+                  <span class="w-2 h-2 rounded-full ${firestoreStatus.connected ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
+                  <span>${firestoreStatus.connected ? 'Cloud Tersinkron' : 'Mode Lokal (Siap Cloud)'}</span>
                 </div>
               </div>
             </div>
@@ -4043,7 +4407,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // PORTAL CUSTOMER DASHBOARD (PAGINATED STORE & HISTORY)
+    // PORTAL CUSTOMER DASHBOARD (MINI LEAFLET MAP + OSRM + PAGINATED STORE/HISTORY)
     // -------------------------------------------------------------------------
     function renderCustomerDashboard() {
       const customer = uiState.loggedInUsers.CUSTOMER;
@@ -4066,7 +4430,7 @@
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Pesan Ojek Lintas Wilayah</h3>
-                <p class="text-xs text-slate-500">Bebas pilih titik jemput &amp; tujuan antar kecamatan, kota, maupun lintas provinsi.</p>
+                <p class="text-xs text-slate-500">Ketik alamat lengkap RT/RW (koordinat teratas terkunci otomatis) atau geser pin Biru/Merah di peta mini.</p>
               </div>
               <button type="button" onclick="resetBothPoints()" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold self-start">
                 Reset Kedua Titik
@@ -4076,9 +4440,9 @@
             <!-- TITIK JEMPUT -->
             <div class="p-3.5 sm:p-4 rounded-2xl bg-blue-50/70 border border-blue-100 space-y-2.5 relative">
               <div class="flex flex-wrap items-center justify-between gap-1">
-                <label class="text-xs font-extrabold text-blue-800 uppercase tracking-wide">1. Titik Jemput</label>
+                <label class="text-xs font-extrabold text-blue-800 uppercase tracking-wide">1. Titik Jemput (Pin Biru)</label>
                 <span id="pickupCoordBadge" class="${ojekDraft.pickupCoords ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800' : 'text-[11px] font-semibold text-blue-600'}">
-                  ${ojekDraft.pickupCoords ? `${ojekDraft.pickupAutoLocked ? '✓ Titik Jemput Terkunci Otomatis' : '✓ Titik Jemput Terkunci'} (${ojekDraft.pickupCoords.lat.toFixed(5)}, ${ojekDraft.pickupCoords.lng.toFixed(5)})` : 'Belum ada koordinat pin'}
+                  ${ojekDraft.pickupCoords ? `✓ Terkunci Otomatis (${ojekDraft.pickupCoords.lat.toFixed(5)}, ${ojekDraft.pickupCoords.lng.toFixed(5)})` : 'Belum ada koordinat pin'}
                 </span>
               </div>
               <div class="flex gap-2">
@@ -4096,7 +4460,7 @@
               <div id="pickupLockedRefBox" class="${ojekDraft.pickupCoords ? '' : 'hidden'} px-3 py-2 rounded-xl bg-emerald-50/90 border border-emerald-200">
                 <div class="flex items-center justify-between gap-2">
                   <span class="truncate text-[11px] text-emerald-900"><b>Referensi Peta:</b> ${escapeHtml(ojekDraft.pickupMapRef || ojekDraft.pickupText)}</span>
-                  <button type="button" onclick="toggleAlternativeSuggestions('pickup')" class="shrink-0 text-[11px] font-bold text-blue-700 underline">Ubah Titik</button>
+                  <button type="button" onclick="toggleAlternativeSuggestions('pickup')" class="shrink-0 text-[11px] font-bold text-blue-700 underline">Ubah / Pilih Titik Lain</button>
                 </div>
               </div>
               <div id="pickupSuggestions" class="hidden rounded-2xl bg-white border border-blue-200 shadow-lg overflow-hidden"></div>
@@ -4112,9 +4476,9 @@
             <!-- TITIK TUJUAN -->
             <div class="p-3.5 sm:p-4 rounded-2xl bg-sky-50/70 border border-sky-100 space-y-2.5 relative">
               <div class="flex flex-wrap items-center justify-between gap-1">
-                <label class="text-xs font-extrabold text-sky-900 uppercase tracking-wide">2. Titik Tujuan</label>
+                <label class="text-xs font-extrabold text-sky-900 uppercase tracking-wide">2. Titik Tujuan (Pin Merah)</label>
                 <span id="dropoffCoordBadge" class="${ojekDraft.dropoffCoords ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800' : 'text-[11px] font-semibold text-sky-700'}">
-                  ${ojekDraft.dropoffCoords ? `${ojekDraft.dropoffAutoLocked ? '✓ Titik Tujuan Terkunci Otomatis' : '✓ Titik Tujuan Terkunci'} (${ojekDraft.dropoffCoords.lat.toFixed(5)}, ${ojekDraft.dropoffCoords.lng.toFixed(5)})` : 'Belum ada koordinat pin'}
+                  ${ojekDraft.dropoffCoords ? `✓ Terkunci Otomatis (${ojekDraft.dropoffCoords.lat.toFixed(5)}, ${ojekDraft.dropoffCoords.lng.toFixed(5)})` : 'Belum ada koordinat pin'}
                 </span>
               </div>
               <div class="flex gap-2">
@@ -4132,7 +4496,7 @@
               <div id="dropoffLockedRefBox" class="${ojekDraft.dropoffCoords ? '' : 'hidden'} px-3 py-2 rounded-xl bg-emerald-50/90 border border-emerald-200">
                 <div class="flex items-center justify-between gap-2">
                   <span class="truncate text-[11px] text-emerald-900"><b>Referensi Peta:</b> ${escapeHtml(ojekDraft.dropoffMapRef || ojekDraft.dropoffText)}</span>
-                  <button type="button" onclick="toggleAlternativeSuggestions('dropoff')" class="shrink-0 text-[11px] font-bold text-blue-700 underline">Ubah Titik</button>
+                  <button type="button" onclick="toggleAlternativeSuggestions('dropoff')" class="shrink-0 text-[11px] font-bold text-blue-700 underline">Ubah / Pilih Titik Lain</button>
                 </div>
               </div>
               <div id="dropoffSuggestions" class="hidden rounded-2xl bg-white border border-sky-200 shadow-lg overflow-hidden"></div>
@@ -4143,6 +4507,18 @@
                 <button type="button" onclick="openExternalMaps('dropoff')" class="px-3 py-1.5 rounded-xl bg-white border border-sky-200 text-slate-700 text-xs font-bold hover:bg-slate-100">Google Maps</button>
                 <button type="button" onclick="resetSinglePoint('dropoff')" class="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-100">Reset</button>
               </div>
+            </div>
+
+            <!-- PETA MINI INTERAKTIF LEAFLET (PIN BIRU JEMPUT & PIN MERAH TUJUAN) -->
+            <div class="p-3 rounded-2xl bg-slate-50 border border-blue-100 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span class="font-extrabold text-slate-800">Peta Rute &amp; Penyesuaian Pin Langsung</span>
+                <div class="flex items-center gap-3 font-bold">
+                  <span class="inline-flex items-center gap-1 text-blue-700"><span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span> Pin Jemput (Geser)</span>
+                  <span class="inline-flex items-center gap-1 text-rose-700"><span class="w-2.5 h-2.5 rounded-full bg-red-600 inline-block"></span> Pin Tujuan (Geser)</span>
+                </div>
+              </div>
+              <div id="ojekMiniMapContainer" class="border border-blue-200"></div>
             </div>
 
             <!-- RINGKASAN JARAK & ONGKOS -->
@@ -4205,7 +4581,7 @@
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Belanja Toko &amp; UMKM Warga</h3>
-                <p class="text-xs text-slate-500">Pilih toko, lihat etalase produk/jasa, lalu pesan langsung.</p>
+                <p class="text-xs text-slate-500">Pilih toko, lihat etalase produk/jasa, ongkir dihitung otomatis via rute OSRM.</p>
               </div>
               <div class="flex items-center gap-2">
                 <label class="text-xs font-bold text-slate-600">Tampil:</label>
@@ -4849,7 +5225,7 @@
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <form onsubmit="submitSalesAcquisition(event)" class="lg:col-span-5 glass-card rounded-3xl p-4 sm:p-5 space-y-3 self-start">
               <h3 class="text-sm sm:text-base font-extrabold text-slate-900">+ Input Akuisisi Mitra / Customer</h3>
-              <p class="text-[11px] text-slate-500">Anti-double komisi aktif: Nama/No. HP yang sudah pernah diinput sales manapun tidak bisa digandakan.</p>
+              <p class="text-[11px] text-slate-500">Anti-duplikasi nomor HP lintas sales: satu nomor HP hanya dapat diklaim 1 kali.</p>
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">Peran Target</label>
                 <select id="salesTargetRole" class="w-full px-3.5 py-2 rounded-xl border border-blue-200 text-sm bg-white font-semibold">
@@ -4922,7 +5298,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // PORTAL MASTER ADMIN DASHBOARD (VERTICAL SVG MENU + REAL-TIME SYNC)
+    // PORTAL MASTER ADMIN DASHBOARD (VERTICAL SVG MENU + MULTI-DOC SYNC)
     // -------------------------------------------------------------------------
     function getAdminMenuItems() {
       return [
@@ -4962,21 +5338,22 @@
           <div class="glass-card rounded-3xl p-4 sm:p-6 space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Ringkasan Keuangan &amp; Status Sinkronisasi Master Admin</h3>
-                <p class="text-xs text-slate-500">Setiap perubahan pengaturan &amp; verifikasi langsung menyiarkan pembaruan ke seluruh perangkat.</p>
+                <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Ringkasan Keuangan &amp; Sinkronisasi Real-Time (HP &amp; PC)</h3>
+                <p class="text-xs text-slate-500">Arsitektur 7 dokumen Firestore (<code>ojekin46_v2</code>) mencegah batas ukuran dokumen &amp; menyiarkan seluruh perubahan secara instan.</p>
               </div>
               <button type="button" onclick="manualForceSyncNow()" class="px-4 py-2 rounded-xl btn-indigo-save text-xs font-extrabold self-start">
-                Sinkronkan ke Semua Perangkat
+                Tes Sinkronisasi Sekarang
               </button>
             </div>
 
             <div class="p-3.5 rounded-2xl bg-indigo-50/80 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div class="space-y-0.5">
-                <p class="font-extrabold text-indigo-950">Status Integrasi Firestore &amp; Perangkat: <span class="${firestoreStatus.connected ? 'text-emerald-700' : 'text-blue-700'}">${firestoreStatus.connected ? 'TERHUBUNG REAL-TIME' : 'LOKAL + SIAP CLOUD'}</span></p>
-                <p class="text-[11px] text-slate-600">Proyek: <b>${escapeHtml(firestoreStatus.projectId)}</b> • Sinkron Terakhir: <b>${formatDateTime(appState.lastSyncAt)}</b> (${escapeHtml(appState.lastSyncActor || 'APP')}) • Snapshot: <b>${escapeHtml(firestoreStatus.lastSnapshotAt || 'Aktif')}</b></p>
-                ${firestoreStatus.lastError ? `<p class="text-[11px] text-amber-800 font-semibold">Catatan Koneksi: ${escapeHtml(firestoreStatus.lastError)}</p>` : ''}
+                <p class="font-extrabold text-indigo-950">Status Firestore: <span class="${firestoreStatus.connected ? 'text-emerald-700' : 'text-amber-700'}">${firestoreStatus.connected ? 'Cloud Tersinkron' : 'Mode Lokal (Siap Cloud)'}</span></p>
+                <p class="text-[11px] text-slate-600">Proyek: <b>${escapeHtml(firestoreStatus.projectId)}</b> • Koleksi: <b>ojekin46_v2</b> (7 dok) • Sinkron: <b>${formatDateTime(appState.lastSyncAt)}</b> (${escapeHtml(appState.lastSyncActor || 'APP')})</p>
               </div>
-              <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 shrink-0">LEPAS SESI: 5 DETIK</span>
+              <button type="button" onclick="adminCopyPairingLink()" class="px-3 py-1.5 rounded-xl bg-white border border-indigo-200 text-indigo-800 text-[11px] font-extrabold shrink-0 hover:bg-indigo-100">
+                Salin Link Pairing HP/PC
+              </button>
             </div>
 
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -5010,10 +5387,36 @@
           </div>
         `;
       } else if (uiState.adminTab === 'balance_reqs') {
+        const q = uiState.adminBalSearch.toLowerCase();
+        const filteredReqs = appState.balanceRequests.filter(r => {
+          const matchSt = uiState.adminBalFilter === 'ALL' || r.status === uiState.adminBalFilter || r.type === uiState.adminBalFilter;
+          const matchQ = !q || r.id.toLowerCase().includes(q) || (r.userName || '').toLowerCase().includes(q) || (r.targetAccount || '').toLowerCase().includes(q);
+          return matchSt && matchQ;
+        });
+        const totalPages = Math.max(1, Math.ceil(filteredReqs.length / pageSize));
+        if (uiState.adminPage > totalPages) uiState.adminPage = totalPages;
+        const pageReqs = filteredReqs.slice((uiState.adminPage - 1) * pageSize, uiState.adminPage * pageSize);
+
         contentHtml = `
           <div class="glass-card rounded-3xl p-4 sm:p-6 space-y-3">
-            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Verifikasi Top Up &amp; Tarik Saldo</h3>
-            ${appState.balanceRequests.length === 0 ? `<p class="text-xs text-slate-500 py-8 text-center">Belum ada pengajuan Top Up atau Tarik Saldo.</p>` : appState.balanceRequests.map(r => `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Verifikasi Top Up &amp; Tarik Saldo (${filteredReqs.length})</h3>
+              <select onchange="uiState.adminPageSize=Number(this.value);uiState.adminPage=1;renderApp()" class="px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold bg-white self-start">
+                ${pageSizes.map(n => `<option value="${n}" ${pageSize === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
+              </select>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input type="text" value="${escapeHtml(uiState.adminBalSearch)}" oninput="uiState.adminBalSearch=this.value;uiState.adminPage=1;renderApp()" placeholder="Cari kode, nama user, atau rekening..." class="flex-1 px-3.5 py-2 rounded-xl border border-blue-200 text-xs" />
+              <select onchange="uiState.adminBalFilter=this.value;uiState.adminPage=1;renderApp()" class="px-3 py-2 rounded-xl border border-blue-200 text-xs bg-white font-bold">
+                <option value="ALL" ${uiState.adminBalFilter === 'ALL' ? 'selected' : ''}>Semua Status &amp; Jenis</option>
+                <option value="PENDING" ${uiState.adminBalFilter === 'PENDING' ? 'selected' : ''}>PENDING</option>
+                <option value="APPROVED" ${uiState.adminBalFilter === 'APPROVED' ? 'selected' : ''}>APPROVED</option>
+                <option value="REJECTED" ${uiState.adminBalFilter === 'REJECTED' ? 'selected' : ''}>REJECTED</option>
+                <option value="TOPUP" ${uiState.adminBalFilter === 'TOPUP' ? 'selected' : ''}>TOPUP</option>
+                <option value="WITHDRAW" ${uiState.adminBalFilter === 'WITHDRAW' ? 'selected' : ''}>WITHDRAW</option>
+              </select>
+            </div>
+            ${pageReqs.length === 0 ? `<p class="text-xs text-slate-500 py-8 text-center">Belum ada pengajuan Top Up atau Tarik Saldo.</p>` : pageReqs.map(r => `
               <div class="p-4 rounded-2xl bg-slate-50 border border-blue-100 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div class="space-y-0.5">
                   <div class="flex items-center gap-2">
@@ -5033,13 +5436,46 @@
                 </div>
               </div>
             `).join('')}
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+              <span class="text-slate-500 font-semibold">Hal ${uiState.adminPage} / ${totalPages}</span>
+              <div class="flex gap-1.5">
+                <button type="button" ${uiState.adminPage <= 1 ? 'disabled' : ''} onclick="uiState.adminPage--;renderApp()" class="px-3 py-1.5 rounded-xl border border-blue-200 font-bold disabled:opacity-40 bg-white">Prev</button>
+                <button type="button" ${uiState.adminPage >= totalPages ? 'disabled' : ''} onclick="uiState.adminPage++;renderApp()" class="px-3 py-1.5 rounded-xl border border-blue-200 font-bold disabled:opacity-40 bg-white">Next</button>
+              </div>
+            </div>
           </div>
         `;
       } else if (uiState.adminTab === 'partner_payouts') {
+        const q = uiState.adminPayoutSearch.toLowerCase();
+        const filteredPayouts = appState.partnerPayouts.filter(p => {
+          const matchSt = uiState.adminPayoutFilter === 'ALL' || p.status === uiState.adminPayoutFilter || p.partnerRole === uiState.adminPayoutFilter;
+          const matchQ = !q || p.id.toLowerCase().includes(q) || (p.partnerName || '').toLowerCase().includes(q) || (p.destination || '').toLowerCase().includes(q);
+          return matchSt && matchQ;
+        });
+        const totalPages = Math.max(1, Math.ceil(filteredPayouts.length / pageSize));
+        if (uiState.adminPage > totalPages) uiState.adminPage = totalPages;
+        const pagePayouts = filteredPayouts.slice((uiState.adminPage - 1) * pageSize, uiState.adminPage * pageSize);
+
         contentHtml = `
           <div class="glass-card rounded-3xl p-4 sm:p-6 space-y-3">
-            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Verifikasi Pencairan Pendapatan Driver &amp; Merchant</h3>
-            ${appState.partnerPayouts.length === 0 ? `<p class="text-xs text-slate-500 py-8 text-center">Belum ada pengajuan pencairan pendapatan Driver/Merchant.</p>` : appState.partnerPayouts.map(p => `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Verifikasi Pencairan Pendapatan Driver &amp; Merchant (${filteredPayouts.length})</h3>
+              <select onchange="uiState.adminPageSize=Number(this.value);uiState.adminPage=1;renderApp()" class="px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold bg-white self-start">
+                ${pageSizes.map(n => `<option value="${n}" ${pageSize === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
+              </select>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input type="text" value="${escapeHtml(uiState.adminPayoutSearch)}" oninput="uiState.adminPayoutSearch=this.value;uiState.adminPage=1;renderApp()" placeholder="Cari kode, nama mitra, atau tujuan..." class="flex-1 px-3.5 py-2 rounded-xl border border-blue-200 text-xs" />
+              <select onchange="uiState.adminPayoutFilter=this.value;uiState.adminPage=1;renderApp()" class="px-3 py-2 rounded-xl border border-blue-200 text-xs bg-white font-bold">
+                <option value="ALL" ${uiState.adminPayoutFilter === 'ALL' ? 'selected' : ''}>Semua Status &amp; Mitra</option>
+                <option value="PENDING" ${uiState.adminPayoutFilter === 'PENDING' ? 'selected' : ''}>PENDING</option>
+                <option value="SOLVED" ${uiState.adminPayoutFilter === 'SOLVED' ? 'selected' : ''}>SOLVED</option>
+                <option value="REJECTED" ${uiState.adminPayoutFilter === 'REJECTED' ? 'selected' : ''}>REJECTED</option>
+                <option value="DRIVER" ${uiState.adminPayoutFilter === 'DRIVER' ? 'selected' : ''}>DRIVER</option>
+                <option value="MERCHANT" ${uiState.adminPayoutFilter === 'MERCHANT' ? 'selected' : ''}>MERCHANT</option>
+              </select>
+            </div>
+            ${pagePayouts.length === 0 ? `<p class="text-xs text-slate-500 py-8 text-center">Belum ada pengajuan pencairan pendapatan Driver/Merchant.</p>` : pagePayouts.map(p => `
               <div class="p-4 rounded-2xl bg-slate-50 border border-blue-100 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div class="space-y-0.5">
                   <div class="flex items-center gap-2">
@@ -5060,14 +5496,30 @@
                 </div>
               </div>
             `).join('')}
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+              <span class="text-slate-500 font-semibold">Hal ${uiState.adminPage} / ${totalPages}</span>
+              <div class="flex gap-1.5">
+                <button type="button" ${uiState.adminPage <= 1 ? 'disabled' : ''} onclick="uiState.adminPage--;renderApp()" class="px-3 py-1.5 rounded-xl border border-blue-200 font-bold disabled:opacity-40 bg-white">Prev</button>
+                <button type="button" ${uiState.adminPage >= totalPages ? 'disabled' : ''} onclick="uiState.adminPage++;renderApp()" class="px-3 py-1.5 rounded-xl border border-blue-200 font-bold disabled:opacity-40 bg-white">Next</button>
+              </div>
+            </div>
           </div>
         `;
       } else if (uiState.adminTab === 'cash_bills') {
         const bills = appState.cashCommissionBills || [];
+        const totalPages = Math.max(1, Math.ceil(bills.length / pageSize));
+        if (uiState.adminPage > totalPages) uiState.adminPage = totalPages;
+        const pageBills = bills.slice((uiState.adminPage - 1) * pageSize, uiState.adminPage * pageSize);
+
         contentHtml = `
           <div class="glass-card rounded-3xl p-4 sm:p-6 space-y-3">
-            <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Tagihan Komisi Order Pembayaran TUNAI</h3>
-            ${bills.length === 0 ? `<p class="text-xs text-slate-500 py-8 text-center">Belum ada tagihan komisi order tunai.</p>` : bills.map(b => `
+            <div class="flex items-center justify-between">
+              <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Tagihan Komisi Order Pembayaran TUNAI (${bills.length})</h3>
+              <select onchange="uiState.adminPageSize=Number(this.value);uiState.adminPage=1;renderApp()" class="px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold bg-white">
+                ${pageSizes.map(n => `<option value="${n}" ${pageSize === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
+              </select>
+            </div>
+            ${pageBills.length === 0 ? `<p class="text-xs text-slate-500 py-8 text-center">Belum ada tagihan komisi order tunai.</p>` : pageBills.map(b => `
               <div class="p-4 rounded-2xl bg-slate-50 border border-blue-100 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div>
                   <p class="font-extrabold text-slate-900">#${escapeHtml(b.id)} • Driver: ${escapeHtml(b.driverName)} (${escapeHtml(b.driverPhone || '-')})</p>
@@ -5079,6 +5531,13 @@
                 </div>
               </div>
             `).join('')}
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+              <span class="text-slate-500 font-semibold">Hal ${uiState.adminPage} / ${totalPages}</span>
+              <div class="flex gap-1.5">
+                <button type="button" ${uiState.adminPage <= 1 ? 'disabled' : ''} onclick="uiState.adminPage--;renderApp()" class="px-3 py-1.5 rounded-xl border border-blue-200 font-bold disabled:opacity-40 bg-white">Prev</button>
+                <button type="button" ${uiState.adminPage >= totalPages ? 'disabled' : ''} onclick="uiState.adminPage++;renderApp()" class="px-3 py-1.5 rounded-xl border border-blue-200 font-bold disabled:opacity-40 bg-white">Next</button>
+              </div>
+            </div>
           </div>
         `;
       } else if (uiState.adminTab === 'users') {
@@ -5096,7 +5555,7 @@
         contentHtml = `
           <div class="glass-card rounded-3xl p-4 sm:p-6 space-y-3.5">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Kelola Akun &amp; PIN Mitra (${users.length})</h3>
+              <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Kelola Akun, Status &amp; PIN Mitra (${users.length})</h3>
               <div class="flex items-center gap-2">
                 <label class="text-xs font-bold text-slate-600">Halaman:</label>
                 <select onchange="uiState.adminPageSize=Number(this.value);uiState.adminPage=1;renderApp()" class="px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold bg-white">
@@ -5120,7 +5579,7 @@
               <table class="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr class="border-b border-blue-100 text-slate-500">
-                    <th class="py-2 pr-2">Nama &amp; Peran</th>
+                    <th class="py-2 pr-2">Nama, Peran &amp; Status</th>
                     <th class="py-2 px-2">Kontak &amp; PIN</th>
                     <th class="py-2 px-2">Saldo</th>
                     <th class="py-2 px-2">Sesi</th>
@@ -5131,10 +5590,14 @@
                   ${pageUsers.map(u => {
                     const lockKey = `${u.role}_${u.id}`;
                     const isLocked = !!(appState.deviceLocks && appState.deviceLocks[lockKey]);
+                    const isActive = u.status !== 'SUSPENDED';
                     return `
                       <tr>
                         <td class="py-2.5 pr-2">
-                          <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-700">${u.role}</span>
+                          <div class="flex items-center gap-1 flex-wrap">
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-100 text-blue-700">${u.role}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${isActive ? 'ENABLED' : 'DISABLED'}</span>
+                          </div>
                           <p class="font-extrabold text-slate-900 mt-0.5">${escapeHtml(u.name)}</p>
                           <p class="text-[11px] text-slate-400 truncate max-w-[190px]">${escapeHtml(u.address || '-')}</p>
                         </td>
@@ -5151,6 +5614,9 @@
                         </td>
                         <td class="py-2.5 pl-2 text-right">
                           <div class="inline-flex flex-wrap justify-end gap-1">
+                            <button type="button" onclick="adminToggleUserStatus('${u.id}')" class="px-2.5 py-1 rounded-lg ${isActive ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'} text-[11px] font-bold">
+                              ${isActive ? 'Disable' : 'Enable'}
+                            </button>
                             <button type="button" onclick="adminOpenEditUserModal('${u.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold">Edit</button>
                             ${u.role === 'DRIVER' ? `<button type="button" onclick="adminViewDriverPhotos('${u.id}')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold">Lihat Foto</button>` : ''}
                             <button type="button" onclick="adminConfirmDeleteUser('${u.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold">Hapus</button>
@@ -5202,7 +5668,7 @@
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input type="text" value="${escapeHtml(uiState.adminSearch)}" oninput="uiState.adminSearch=this.value;uiState.adminPage=1;renderApp()" placeholder="Cari kode order, nama, alamat..." class="px-3 py-2 rounded-xl border border-blue-200 text-xs" />
                 <select onchange="uiState.adminOrderTypeFilter=this.value;uiState.adminPage=1;renderApp()" class="px-3 py-2 rounded-xl border border-blue-200 text-xs bg-white font-bold">
                   <option value="ALL" ${uiState.adminOrderTypeFilter === 'ALL' ? 'selected' : ''}>Semua Jenis</option>
@@ -5216,7 +5682,15 @@
                   <option value="ON_THE_WAY" ${uiState.adminFilter === 'ON_THE_WAY' ? 'selected' : ''}>ON_THE_WAY</option>
                   <option value="COMPLETED" ${uiState.adminFilter === 'COMPLETED' ? 'selected' : ''}>COMPLETED</option>
                 </select>
-                <button type="button" onclick="adminExportExcelReport()" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">Export Excel (.xlsx)</button>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+                <span class="font-bold text-slate-600">Rentang Tanggal:</span>
+                <input type="date" value="${escapeHtml(uiState.adminReportStart)}" onchange="uiState.adminReportStart=this.value;uiState.adminPage=1;renderApp()" class="px-2.5 py-1.5 rounded-xl border border-blue-200 bg-white text-xs" />
+                <span class="text-slate-400">s/d</span>
+                <input type="date" value="${escapeHtml(uiState.adminReportEnd)}" onchange="uiState.adminReportEnd=this.value;uiState.adminPage=1;renderApp()" class="px-2.5 py-1.5 rounded-xl border border-blue-200 bg-white text-xs" />
+                ${(uiState.adminReportStart || uiState.adminReportEnd) ? `<button type="button" onclick="uiState.adminReportStart='';uiState.adminReportEnd='';renderApp()" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold">Reset</button>` : ''}
+                <button type="button" onclick="adminExportExcelReport()" class="ml-auto px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">Export Excel (.xlsx)</button>
               </div>
 
               ${pageOrders.length === 0 ? `<p class="text-xs text-slate-500 text-center py-6">Tidak ada pesanan yang cocok.</p>` : pageOrders.map(o => `
@@ -5282,7 +5756,13 @@
           </div>
         `;
       } else if (uiState.adminTab === 'sales_acq') {
-        const acqs = appState.salesAcquisitions;
+        const q = uiState.adminSalesSearch.toLowerCase();
+        const acqs = appState.salesAcquisitions.filter(a => {
+          const matchR = uiState.adminSalesRoleFilter === 'ALL' || a.targetRole === uiState.adminSalesRoleFilter;
+          const matchS = uiState.adminSalesStatusFilter === 'ALL' || a.status === uiState.adminSalesStatusFilter;
+          const matchQ = !q || (a.salesName || '').toLowerCase().includes(q) || (a.targetName || '').toLowerCase().includes(q) || (a.targetPhone || '').toLowerCase().includes(q);
+          return matchR && matchS && matchQ;
+        });
         const totalPages = Math.max(1, Math.ceil(acqs.length / pageSize));
         if (uiState.adminPage > totalPages) uiState.adminPage = totalPages;
         const pageAcqs = acqs.slice((uiState.adminPage - 1) * pageSize, uiState.adminPage * pageSize);
@@ -5290,9 +5770,24 @@
         contentHtml = `
           <div class="glass-card rounded-3xl p-4 sm:p-6 space-y-3">
             <div class="flex items-center justify-between">
-              <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Verifikasi Akuisisi Sales Partnership</h3>
+              <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Verifikasi Akuisisi Sales Partnership (${acqs.length})</h3>
               <select onchange="uiState.adminPageSize=Number(this.value);uiState.adminPage=1;renderApp()" class="px-2.5 py-1.5 rounded-xl border border-blue-200 text-xs font-bold bg-white">
                 ${pageSizes.map(n => `<option value="${n}" ${pageSize === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
+              </select>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input type="text" value="${escapeHtml(uiState.adminSalesSearch)}" oninput="uiState.adminSalesSearch=this.value;uiState.adminPage=1;renderApp()" placeholder="Cari nama sales, mitra, atau no HP..." class="flex-1 px-3 py-2 rounded-xl border border-blue-200 text-xs" />
+              <select onchange="uiState.adminSalesRoleFilter=this.value;uiState.adminPage=1;renderApp()" class="px-3 py-2 rounded-xl border border-blue-200 text-xs bg-white font-bold">
+                <option value="ALL" ${uiState.adminSalesRoleFilter === 'ALL' ? 'selected' : ''}>Semua Peran Target</option>
+                <option value="DRIVER" ${uiState.adminSalesRoleFilter === 'DRIVER' ? 'selected' : ''}>DRIVER</option>
+                <option value="MERCHANT" ${uiState.adminSalesRoleFilter === 'MERCHANT' ? 'selected' : ''}>MERCHANT</option>
+                <option value="CUSTOMER" ${uiState.adminSalesRoleFilter === 'CUSTOMER' ? 'selected' : ''}>CUSTOMER</option>
+              </select>
+              <select onchange="uiState.adminSalesStatusFilter=this.value;uiState.adminPage=1;renderApp()" class="px-3 py-2 rounded-xl border border-blue-200 text-xs bg-white font-bold">
+                <option value="ALL" ${uiState.adminSalesStatusFilter === 'ALL' ? 'selected' : ''}>Semua Status</option>
+                <option value="PENDING" ${uiState.adminSalesStatusFilter === 'PENDING' ? 'selected' : ''}>PENDING</option>
+                <option value="VERIFIED" ${uiState.adminSalesStatusFilter === 'VERIFIED' ? 'selected' : ''}>VERIFIED</option>
+                <option value="REJECTED" ${uiState.adminSalesStatusFilter === 'REJECTED' ? 'selected' : ''}>REJECTED</option>
               </select>
             </div>
             ${pageAcqs.length === 0 ? `<p class="text-xs text-slate-500 py-8 text-center">Belum ada data akuisisi sales.</p>` : pageAcqs.map(a => `
@@ -5324,7 +5819,7 @@
           { id: 'tarif', label: 'Tarif & Komisi' },
           { id: 'rekening', label: 'Rekening & CS' },
           { id: 'tampilan', label: 'Logo & Pop-Up' },
-          { id: 'keamanan', label: 'PIN & Sync' }
+          { id: 'keamanan', label: 'PIN & Sync HP/PC' }
         ];
 
         let subBody = '';
@@ -5349,19 +5844,19 @@
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Biaya Layanan Customer (%)</label>
-                  <input id="cfgCustomerFeeInput" type="number" min="0" max="100" step="0.5" value="${cfg.customerFeePercent}" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-sm font-bold" />
+                  <input id="cfgCustomerFeeInput" type="number" min="0" max="100" step="0.5" value="${cfg.customerFeePercent}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm font-bold" />
                 </div>
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Komisi App dari Driver (%)</label>
-                  <input id="cfgDriverFeeInput" type="number" min="0" max="100" step="0.5" value="${cfg.driverFeePercent}" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-sm font-bold" />
+                  <input id="cfgDriverFeeInput" type="number" min="0" max="100" step="0.5" value="${cfg.driverFeePercent}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm font-bold" />
                 </div>
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Komisi App dari Merchant (%)</label>
-                  <input id="cfgMerchantFeeInput" type="number" min="0" max="100" step="0.5" value="${cfg.merchantFeePercent}" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-sm font-bold" />
+                  <input id="cfgMerchantFeeInput" type="number" min="0" max="100" step="0.5" value="${cfg.merchantFeePercent}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm font-bold" />
                 </div>
                 <div>
                   <label class="block text-xs font-bold text-slate-700 mb-1">Komisi Sales (% Pendapatan App)</label>
-                  <input id="cfgSalesCommissionInput" type="number" min="0" max="100" step="0.5" value="${cfg.salesCommissionPercent}" class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-sm font-bold" />
+                  <input id="cfgSalesCommissionInput" type="number" min="0" max="100" step="0.5" value="${cfg.salesCommissionPercent}" class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 text-sm font-bold" />
                 </div>
               </div>
 
@@ -5460,10 +5955,13 @@
                   </div>
                 </div>
                 <div>
-                  <label class="block text-xs font-bold text-slate-700 mb-1">Atau URL Gambar Logo (Kosongkan untuk SVG bawaan)</label>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Atau URL Gambar Logo</label>
                   <input id="adminLogoUrlInput" type="text" value="${escapeHtml(appState.settings.logoUrl || '')}" placeholder="https://..." class="w-full px-3.5 py-2 rounded-xl border border-blue-200 text-xs bg-white" />
                 </div>
-                <button type="submit" class="w-full py-2.5 rounded-xl btn-indigo-save text-xs font-extrabold">Simpan &amp; Sinkronkan Logo</button>
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" onclick="adminClearLogo()" class="py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-extrabold">Hapus / Reset SVG</button>
+                  <button type="submit" class="py-2.5 rounded-xl btn-indigo-save text-xs font-extrabold">Simpan &amp; Sinkronkan</button>
+                </div>
               </form>
 
               <form onsubmit="adminSaveWelcomePopupSettings(event)" class="p-4 rounded-2xl bg-slate-50 border border-blue-100 space-y-3">
@@ -5494,35 +5992,51 @@
           `;
         } else {
           subBody = `
-            <div class="p-4 rounded-2xl bg-slate-50 border border-blue-100 space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h4 class="text-sm font-extrabold text-slate-900">Keamanan PIN &amp; Sinkronisasi Firestore</h4>
-                  <p class="text-xs text-slate-500">Perubahan PIN memerlukan verifikasi PIN Utama. Tombol sinkronisasi mendorong state ke seluruh perangkat.</p>
+            <div class="space-y-4">
+              <!-- Konfigurasi Firebase & Pairing HP/PC -->
+              <div class="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 class="text-sm font-extrabold text-indigo-950">Integrasi Cloud Firebase &amp; Pairing Lintas Perangkat (HP &amp; PC)</h4>
+                    <p class="text-xs text-slate-600">Tempel JSON <code>firebaseConfig</code> proyek Anda atau salin <b>Link Pairing</b> untuk membuka aplikasi di perangkat lain dengan database cloud yang sama.</p>
+                  </div>
+                  <div class="flex gap-2">
+                    <button type="button" onclick="adminCopyPairingLink()" class="px-3.5 py-2 rounded-xl bg-white border border-indigo-300 text-indigo-800 text-xs font-extrabold hover:bg-indigo-100">
+                      Salin Link Pairing
+                    </button>
+                    <button type="button" onclick="manualForceSyncNow()" class="px-3.5 py-2 rounded-xl btn-indigo-save text-xs font-extrabold">
+                      Tes Sinkronisasi
+                    </button>
+                  </div>
                 </div>
-                <button type="button" onclick="manualForceSyncNow()" class="px-4 py-2 rounded-xl btn-indigo-save text-xs font-extrabold">Paksa Sinkronisasi Sekarang</button>
+                <form onsubmit="adminSaveFirebaseConfig(event)" class="space-y-2">
+                  <textarea id="firebaseConfigJsonInput" rows="3" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'
+                    class="w-full px-3.5 py-2 rounded-xl border border-indigo-200 bg-white text-xs font-mono">${escapeHtml(JSON.stringify(activeFirebaseConfig))}</textarea>
+                  <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold">
+                    Simpan Firebase Config &amp; Hubungkan Cloud
+                  </button>
+                </form>
               </div>
 
-              ${!uiState.superPinUnlocked ? `
-                <form onsubmit="adminUnlockSuperPin(event)" class="flex flex-col sm:flex-row gap-2 max-w-md">
-                  <input id="unlockSuperPinInput" type="password" maxlength="6" inputmode="numeric" required placeholder="Masukkan PIN Utama saat ini" class="flex-1 px-3.5 py-2 rounded-xl border border-blue-200 text-xs bg-white font-bold" />
-                  <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold">Buka Kunci PIN</button>
-                </form>
-              ` : `
-                <form onsubmit="adminSavePins(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl">
-                  <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">PIN Admin Master Baru</label>
-                    <input id="newMasterPinInput" type="text" maxlength="6" inputmode="numeric" required value="${escapeHtml(appState.settings.masterAdminPin)}" class="w-full px-3.5 py-2 rounded-xl border border-blue-200 text-xs bg-white font-extrabold" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">PIN Utama Baru</label>
-                    <input id="newSuperPinInput" type="text" maxlength="6" inputmode="numeric" required value="${escapeHtml(appState.settings.superMasterPin)}" class="w-full px-3.5 py-2 rounded-xl border border-blue-200 text-xs bg-white font-extrabold" />
-                  </div>
-                  <div class="flex items-end">
-                    <button type="submit" class="w-full py-2 px-4 rounded-xl btn-indigo-save text-xs font-extrabold">Simpan PIN Baru</button>
-                  </div>
-                </form>
-              `}
+              <!-- Pengaturan PIN Login Master Admin (Dilindungi PIN Utama) -->
+              <div class="p-4 rounded-2xl bg-slate-50 border border-blue-100 space-y-3">
+                <div>
+                  <h4 class="text-sm font-extrabold text-slate-900">Ubah PIN Login Master Admin (Verifikasi PIN Utama)</h4>
+                  <p class="text-xs text-slate-500">Untuk mengganti PIN Login Master Admin, masukkan <b>PIN Utama</b> terlebih dahulu. PIN Utama tidak dapat diubah dari antarmuka demi keamanan.</p>
+                </div>
+
+                ${!uiState.superPinUnlocked ? `
+                  <form onsubmit="adminUnlockSuperPin(event)" class="flex flex-col sm:flex-row gap-2 max-w-md">
+                    <input id="unlockSuperPinInput" type="password" maxlength="6" inputmode="numeric" required placeholder="Masukkan PIN Utama" class="flex-1 px-3.5 py-2 rounded-xl border border-blue-200 text-xs bg-white font-bold" />
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold">Verifikasi PIN Utama</button>
+                  </form>
+                ` : `
+                  <form onsubmit="adminSavePins(event)" class="flex flex-col sm:flex-row gap-2 max-w-md">
+                    <input id="newMasterPinInput" type="text" maxlength="6" inputmode="numeric" required value="${escapeHtml(appState.settings.masterAdminPin)}" placeholder="PIN Login Admin Baru" class="flex-1 px-3.5 py-2 rounded-xl border border-blue-200 text-xs bg-white font-extrabold" />
+                    <button type="submit" class="px-4 py-2 rounded-xl btn-indigo-save text-xs font-extrabold">Simpan PIN Login Baru</button>
+                  </form>
+                `}
+              </div>
             </div>
           `;
         }
@@ -5610,6 +6124,9 @@
         container.innerHTML = renderFrontPage();
       } else if (uiState.activePortal === 'CUSTOMER' && uiState.loggedInUsers.CUSTOMER) {
         container.innerHTML = renderCustomerDashboard();
+        if (uiState.customerTab === 'ojek') {
+          setTimeout(syncOjekMiniMap, 30);
+        }
       } else if (uiState.activePortal === 'DRIVER' && uiState.loggedInUsers.DRIVER) {
         container.innerHTML = renderDriverDashboard();
       } else if (uiState.activePortal === 'MERCHANT' && uiState.loggedInUsers.MERCHANT) {
