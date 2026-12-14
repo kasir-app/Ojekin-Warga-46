@@ -93,7 +93,7 @@
     <main id="mainContent"></main>
   </div>
 
-  <!-- POP-UP SAMBUTAN DEPAN -->
+  <!-- POP-UP SAMBUTAN DEPAN (TERSEMBUNYI SAAT AWAL BUKA, BISA DIBUKA LEWAT TOMBOL INFO) -->
   <div id="frontPopupModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-slate-100 animate-slide-up">
       <div class="bg-[#0f2454] p-4 text-white flex items-center justify-between">
@@ -220,6 +220,12 @@
       'Lainnya'
     ];
 
+    function normalizePhone(phone) {
+      let digits = String(phone || '').replace(/[^0-9]/g, '');
+      if (digits.startsWith('62')) digits = '0' + digits.slice(2);
+      return digits;
+    }
+
     function getActiveFirebaseConfig() {
       try {
         const params = new URLSearchParams(window.location.search);
@@ -262,7 +268,8 @@
         merchantAppFeePercent: 10,
         salesAppSharePercent: 20,
         logoDataUrl: '',
-        adminPins: [MASTER_ADMIN_DEFAULT_PIN, MASTER_ADMIN_ROOT_PIN],
+        activeAdminPin: MASTER_ADMIN_DEFAULT_PIN,
+        adminPins: [MASTER_ADMIN_DEFAULT_PIN],
         callCenters: [
           { id: 'cs1', label: 'Call Center Utama Warga 46', phone: '0812-4646-0001', active: true },
           { id: 'cs2', label: 'Admin Verifikasi & Bantuan PIN', phone: '0812-4646-0002', active: true }
@@ -420,6 +427,23 @@
     /*************************************************************************
      * 3. PENYIMPANAN LOKAL (TANPA SAMPLE) & FIREBASE FIRESTORE 7 DOKUMEN
      *************************************************************************/
+    function normalizeAdminPinsConfig() {
+      const currentActive = String(appState.config.activeAdminPin || '').trim();
+      const existingList = Array.isArray(appState.config.adminPins)
+        ? appState.config.adminPins.map((p) => String(p).trim()).filter((p) => /^\d{6}$/.test(p) && p !== MASTER_ADMIN_ROOT_PIN)
+        : [];
+      if (/^\d{6}$/.test(currentActive) && currentActive !== MASTER_ADMIN_ROOT_PIN) {
+        appState.config.activeAdminPin = currentActive;
+        appState.config.adminPins = Array.from(new Set([currentActive, ...existingList]));
+      } else if (existingList.length > 0) {
+        appState.config.activeAdminPin = existingList[0];
+        appState.config.adminPins = Array.from(new Set(existingList));
+      } else {
+        appState.config.activeAdminPin = MASTER_ADMIN_DEFAULT_PIN;
+        appState.config.adminPins = [MASTER_ADMIN_DEFAULT_PIN];
+      }
+    }
+
     function loadFromLocalStorage() {
       try {
         const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -436,6 +460,7 @@
               }
             }
           });
+          normalizeAdminPinsConfig();
           appState.users = (appState.users || []).filter(
             (u) => !['usr_cust_1', 'usr_drv_1', 'usr_drv_2', 'usr_mrc_1', 'usr_sls_1'].includes(u.id)
           );
@@ -446,6 +471,7 @@
           appState.finance = [];
           appState.sales = [];
           appState.locks = {};
+          normalizeAdminPinsConfig();
           saveToLocalStorage();
         }
       } catch (_) {}
@@ -483,8 +509,7 @@
       if (!raw) return;
       if (docKey === 'config' && raw.data) {
         appState.config = { ...appState.config, ...raw.data };
-        const pins = new Set([MASTER_ADMIN_DEFAULT_PIN, MASTER_ADMIN_ROOT_PIN, ...(appState.config.adminPins || [])]);
-        appState.config.adminPins = Array.from(pins);
+        normalizeAdminPinsConfig();
       } else if (docKey === 'locks' && raw.data) {
         appState.locks = { ...raw.data };
       } else if (Array.isArray(raw.items)) {
@@ -602,7 +627,7 @@
     }
 
     /*************************************************************************
-     * 3B. FINGERPRINT, ANTI-KEDIP & PENJAGA POSISI SCROLL
+     * 3B. FINGERPRINT, ANTI-KEDIP & PENJAGA POSISI SCROLL + FOKUS INPUT
      *************************************************************************/
     function computeStateFingerprint() {
       try {
@@ -614,15 +639,18 @@
           driverAppFeePercent: appState.config.driverAppFeePercent,
           merchantAppFeePercent: appState.config.merchantAppFeePercent,
           salesAppSharePercent: appState.config.salesAppSharePercent,
+          activeAdminPin: appState.config.activeAdminPin,
           logoLen: (appState.config.logoDataUrl || '').length,
           csCount: (appState.config.callCenters || []).length,
           accCount: (appState.config.paymentAccounts || []).length,
           popupTitle: appState.config.frontPopupTitle,
           popupBody: appState.config.frontPopupBody
         });
-        const usersSummary = (appState.users || []).map((u) => `${u.id}:${u.active}:${u.walletBalance}:${u.cashCommissionOwed}:${u.pin}`).join('|');
+        const usersSummary = (appState.users || [])
+          .map((u) => `${u.id}:${u.active}:${u.isOnline !== false}:${u.walletBalance}:${u.cashCommissionOwed}:${u.pin}:${u.phone}`)
+          .join('|');
         const storesSummary = (appState.stores || [])
-          .map((s) => `${s.id}:${s.name}:${s.category}:${(s.photoUrl || '').length}:${(s.products || []).map((p) => `${p.id}:${p.stock}:${(p.photoUrl || '').length}`).join(',')}`)
+          .map((s) => `${s.id}:${s.open !== false}:${s.name}:${s.category}:${(s.photoUrl || '').length}:${(s.products || []).map((p) => `${p.id}:${p.stock}:${(p.photoUrl || '').length}`).join(',')}`)
           .join('|');
         const ordersSummary = (appState.orders || []).map((o) => `${o.id}:${o.status}:${o.driverId}:${(o.chatMessages || []).length}:${o.driverTracking?.updatedAt || 0}`).join('|');
         const finSummary = (appState.finance || []).map((f) => `${f.id}:${f.status}:${f.proofImage ? 1 : 0}`).join('|');
@@ -745,7 +773,9 @@
         }
 
         if (currentSession.role === 'driver' && ord.status === 'PENDING') {
-          if (!seenPendingOrderIds.has(ord.id)) {
+          const drvObj = appState.users.find((u) => u.id === currentSession.userId);
+          const isDriverActive = drvObj && drvObj.isOnline !== false;
+          if (isDriverActive && !seenPendingOrderIds.has(ord.id)) {
             seenPendingOrderIds.add(ord.id);
             playAlarmSound('request');
             showDriverNewOrderPopup(ord);
@@ -978,7 +1008,7 @@
       }
     }
 
-    function startAutoReleaseCountdown(role, pin, lockKey, existingDeviceId) {
+    function startAutoReleaseCountdown(role, pin, phone, lockKey, existingDeviceId) {
       clearAutoReleaseTimer();
       const box = document.getElementById('loginErrorBox');
       if (!box) return;
@@ -993,7 +1023,7 @@
               Akun hanya boleh aktif di 1 perangkat pada satu waktu. Lepas kunci otomatis dalam <span id="autoReleaseSec" class="font-black text-sm underline">${countdown}</span> detik (5, 4, 3, 2, 1) atau tekan tombol di bawah.
             </p>
             <div class="flex flex-wrap gap-2 pt-1">
-              <button type="button" onclick="window.manualReleaseAndRetryLogin('${role}', '${escapeHtml(pin)}', '${escapeHtml(lockKey)}')" class="px-3 py-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-extrabold">
+              <button type="button" onclick="window.manualReleaseAndRetryLogin('${role}', '${escapeHtml(pin)}', '${escapeHtml(phone)}', '${escapeHtml(lockKey)}')" class="px-3 py-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-extrabold">
                 Lepas Kunci Sekarang & Masuk
               </button>
               <button type="button" onclick="window.closeModal('genericModal'); window.openCallCenterModal();" class="px-3 py-1.5 rounded-xl bg-white border border-rose-300 text-rose-800 text-[11px] font-bold">
@@ -1014,17 +1044,19 @@
           await releaseDeviceLockByKey(lockKey, true);
           showToast('Kunci perangkat lama dilepas otomatis setelah hitung mundur 5 detik.', 'info');
           const pinInp = document.getElementById('loginPinInput');
+          const phoneInp = document.getElementById('loginPhoneInput');
           if (pinInp && pinInp.value.trim() === pin) {
-            await completeLoginIntoPortal(role, pin);
+            const currentPhone = phoneInp ? phoneInp.value.trim() : phone;
+            await completeLoginIntoPortal(role, pin, currentPhone);
           }
         }
       }, 1000);
     }
 
-    async function manualReleaseAndRetryLogin(role, pin, lockKey) {
+    async function manualReleaseAndRetryLogin(role, pin, phone, lockKey) {
       clearAutoReleaseTimer();
       await releaseDeviceLockByKey(lockKey, true);
-      await completeLoginIntoPortal(role, pin);
+      await completeLoginIntoPortal(role, pin, phone);
     }
 
     function validateCurrentSessionIntegrity() {
@@ -1407,6 +1439,20 @@
         const main = document.getElementById('mainContent');
         if (!main) return;
 
+        // Simpan informasi fokus & posisi kursor input aktif sebelum DOM diperbarui
+        const activeEl = document.activeElement;
+        let focusMeta = null;
+        if (activeEl && main.contains(activeEl) && activeEl.id) {
+          const tag = (activeEl.tagName || '').toLowerCase();
+          if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+            focusMeta = {
+              id: activeEl.id,
+              start: typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null,
+              end: typeof activeEl.selectionEnd === 'number' ? activeEl.selectionEnd : null
+            };
+          }
+        }
+
         const savedScrollY = window.scrollY;
         updateAppShellWidth();
         lastRenderFingerprint = computeStateFingerprint();
@@ -1425,10 +1471,49 @@
           renderAdminPortal(main);
         }
 
+        if (focusMeta) {
+          const nextEl = document.getElementById(focusMeta.id);
+          if (nextEl) {
+            nextEl.focus({ preventScroll: true });
+            if (focusMeta.start !== null && typeof nextEl.setSelectionRange === 'function') {
+              try {
+                nextEl.setSelectionRange(focusMeta.start, focusMeta.end);
+              } catch (_) {}
+            }
+          }
+        }
+
         if (savedScrollY > 0) {
           requestAnimationFrame(() => window.scrollTo(0, savedScrollY));
         }
       } catch (_) {}
+    }
+
+    function handleSearchInput(key, value) {
+      if (!paginationState[key]) return;
+      paginationState[key].search = value;
+      paginationState[key].page = 1;
+      lastRenderFingerprint = computeStateFingerprint();
+      updatePaginatedSectionOnly(key);
+    }
+
+    function updatePaginatedSectionOnly(key) {
+      const user = currentSession ? appState.users.find((u) => u.id === currentSession.userId) : null;
+      let res = null;
+      if (key === 'custStores') res = getCustomerStoresListAndPagHtml();
+      else if (key === 'custHistory' && user) res = getCustomerHistoryListAndPagHtml(user);
+      else if (key === 'driverOrders' && user) res = getDriverOrdersListAndPagHtml(user);
+      else if (key === 'merchantOrders' && user) res = getMerchantOrdersListAndPagHtml(user);
+      else if (key === 'salesAcq' && user) res = getSalesAcqListAndPagHtml(user);
+      else if (key === 'adminUsers') res = getAdminUsersListAndPagHtml();
+      else if (key === 'adminOrders') res = getAdminOrdersListAndPagHtml();
+      else if (key === 'adminAcq') res = getAdminAcqListAndPagHtml();
+
+      if (!res) return;
+      const listEl = document.getElementById(`${key}ListSlot`);
+      const pagEl = document.getElementById(`${key}PagSlot`);
+      if (listEl) listEl.innerHTML = res.listHtml;
+      if (pagEl) pagEl.innerHTML = res.pagHtml;
     }
 
     function renderLandingPage(container) {
@@ -1523,12 +1608,14 @@
     }
 
     /*************************************************************************
-     * 8. MODAL LOGIN (TANPA BOCORAN PIN) & PENDAFTARAN AKUN BARU
+     * 8. MODAL LOGIN (NO. HP + PIN 6 DIGIT UNTUK MITRA/WARGA) & PENDAFTARAN
      *************************************************************************/
     function generateUniqueRandomPin6() {
       const used = new Set([
         ...(appState.users || []).map((u) => String(u.pin)),
-        ...(appState.config.adminPins || []).map((p) => String(p))
+        ...(appState.config.adminPins || []).map((p) => String(p)),
+        MASTER_ADMIN_DEFAULT_PIN,
+        MASTER_ADMIN_ROOT_PIN
       ]);
       for (let i = 0; i < 200; i++) {
         const candidate = String(Math.floor(100000 + Math.random() * 900000));
@@ -1539,11 +1626,12 @@
 
     function openRoleLoginModal(role) {
       clearAutoReleaseTimer();
+      const isAdmin = role === 'admin';
       const roleInfo = {
-        customer: { title: 'Login Warga / Customer', badge: 'bg-blue-600', desc: 'Masukkan PIN 6-digit akun Customer Anda.' },
-        driver: { title: 'Login Driver Ojek', badge: 'bg-emerald-600', desc: 'Masukkan PIN 6-digit akun Driver Anda.' },
-        merchant: { title: 'Login Merchant / Toko', badge: 'bg-amber-600', desc: 'Masukkan PIN 6-digit akun Merchant Anda.' },
-        sales: { title: 'Login Sales Partnership', badge: 'bg-cyan-600', desc: 'Masukkan PIN 6-digit akun Sales Anda.' },
+        customer: { title: 'Login Warga / Customer', badge: 'bg-blue-600', desc: 'Masukkan Nomor Handphone terdaftar dan PIN 6-digit akun Customer Anda.' },
+        driver: { title: 'Login Driver Ojek', badge: 'bg-emerald-600', desc: 'Masukkan Nomor Handphone terdaftar dan PIN 6-digit akun Driver Anda.' },
+        merchant: { title: 'Login Merchant / Toko', badge: 'bg-amber-600', desc: 'Masukkan Nomor Handphone terdaftar dan PIN 6-digit akun Merchant Anda.' },
+        sales: { title: 'Login Sales Partnership', badge: 'bg-cyan-600', desc: 'Masukkan Nomor Handphone terdaftar dan PIN 6-digit akun Sales Anda.' },
         admin: { title: 'Login Master Admin', badge: 'bg-indigo-950', desc: 'Masukkan PIN Keamanan Master Admin.' }
       }[role];
 
@@ -1556,6 +1644,15 @@
               🛡️ Single-Device Lock: Hanya aktif di 1 perangkat pada satu waktu.
             </div>
           </div>
+          ${
+            !isAdmin
+              ? `<div>
+                   <label class="block text-xs font-bold text-slate-700 mb-1.5">Nomor Handphone / WhatsApp</label>
+                   <input id="loginPhoneInput" type="tel" inputmode="tel" required placeholder="Contoh: 0812xxxxxxxx"
+                     class="w-full py-3 px-4 rounded-2xl border-2 border-slate-200 focus:border-blue-600 focus:outline-none bg-slate-50 focus:bg-white text-sm font-bold" />
+                 </div>`
+              : ''
+          }
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1.5">PIN Akses (6 Digit)</label>
             <input id="loginPinInput" type="password" inputmode="numeric" maxlength="6" required placeholder="••••••"
@@ -1566,10 +1663,10 @@
             Masuk ke Portal
           </button>
           ${
-            role !== 'admin'
+            !isAdmin
               ? `<div class="text-center pt-1">
                    <button type="button" onclick="window.openRegisterAccountModal('${role}')" class="text-xs font-bold text-blue-600 hover:underline">
-                     Belum punya PIN? Daftar Akun Baru ➔
+                     Belum punya akun? Daftar Akun Baru ➔
                    </button>
                  </div>`
               : ''
@@ -1577,21 +1674,26 @@
         </form>
       `;
       openModal('genericModal');
-      setTimeout(() => { const inp = document.getElementById('loginPinInput'); if (inp) inp.focus(); }, 80);
+      setTimeout(() => {
+        const targetInp = document.getElementById(isAdmin ? 'loginPinInput' : 'loginPhoneInput');
+        if (targetInp) targetInp.focus();
+      }, 80);
     }
 
     async function handlePortalLogin(e, role) {
       e.preventDefault();
-      const pin = (document.getElementById('loginPinInput').value || '').trim();
-      await completeLoginIntoPortal(role, pin);
+      const pin = (document.getElementById('loginPinInput')?.value || '').trim();
+      const phone = (document.getElementById('loginPhoneInput')?.value || '').trim();
+      await completeLoginIntoPortal(role, pin, phone);
     }
 
-    async function completeLoginIntoPortal(role, pin) {
+    async function completeLoginIntoPortal(role, pin, phone = '') {
       const errBox = document.getElementById('loginErrorBox');
       if (errBox) errBox.classList.add('hidden');
 
       if (role === 'admin') {
-        const validPins = appState.config.adminPins || [MASTER_ADMIN_DEFAULT_PIN, MASTER_ADMIN_ROOT_PIN];
+        normalizeAdminPinsConfig();
+        const validPins = appState.config.adminPins || [MASTER_ADMIN_DEFAULT_PIN];
         if (!validPins.includes(pin)) {
           if (errBox) {
             errBox.textContent = 'PIN Master Admin tidak sesuai.';
@@ -1608,10 +1710,21 @@
         return;
       }
 
-      const user = appState.users.find((u) => u.role === role && u.pin === pin);
+      const normPhone = normalizePhone(phone);
+      if (!normPhone) {
+        if (errBox) {
+          errBox.textContent = 'Nomor Handphone wajib diisi.';
+          errBox.classList.remove('hidden');
+        }
+        return;
+      }
+
+      const user = appState.users.find(
+        (u) => u.role === role && normalizePhone(u.phone) === normPhone && u.pin === pin
+      );
       if (!user) {
         if (errBox) {
-          errBox.textContent = 'PIN tidak ditemukan untuk portal ini.';
+          errBox.textContent = 'Kombinasi Nomor Handphone dan PIN 6-Digit tidak ditemukan untuk portal ini.';
           errBox.classList.remove('hidden');
         }
         return;
@@ -1626,7 +1739,7 @@
 
       const lockRes = await acquireSingleDeviceLock(role, user.pin, user.name);
       if (!lockRes.ok) {
-        startAutoReleaseCountdown(role, user.pin, lockRes.lockKey, lockRes.existing?.deviceId);
+        startAutoReleaseCountdown(role, user.pin, phone, lockRes.lockKey, lockRes.existing?.deviceId);
         return;
       }
 
@@ -1737,7 +1850,12 @@
         errBox.classList.remove('hidden');
         return;
       }
-      if (appState.users.some((u) => u.pin === pin) || (appState.config.adminPins || []).includes(pin)) {
+      if (
+        appState.users.some((u) => u.pin === pin) ||
+        (appState.config.adminPins || []).includes(pin) ||
+        pin === MASTER_ADMIN_DEFAULT_PIN ||
+        pin === MASTER_ADMIN_ROOT_PIN
+      ) {
         errBox.textContent = 'PIN sudah digunakan akun lain. Klik Acak Ulang PIN atau pilih 6 angka lain.';
         errBox.classList.remove('hidden');
         return;
@@ -1788,6 +1906,7 @@
         walletBalance: 0,
         cashCommissionOwed: 0,
         active: true,
+        isOnline: true,
         createdAt: new Date().toISOString()
       });
       await syncDocToCloud('users');
@@ -1815,7 +1934,7 @@
       }
 
       closeModal('genericModal');
-      showToast(`Akun ${name} terdaftar! PIN Anda: ${pin}`, 'success');
+      showToast(`Akun ${name} terdaftar! No. HP: ${phone} | PIN: ${pin}`, 'success');
       openRoleLoginModal(role);
     }
 
@@ -2137,6 +2256,38 @@
     function renderCustomerShopTab() {
       const st = paginationState.custStores;
       const cats = ['ALL', ...new Set([...STORE_CATEGORIES, ...appState.stores.map((s) => s.category)])];
+      const cartCount = Object.values(customerCart.items).reduce((a, b) => a + b, 0);
+      const { listHtml, pagHtml } = getCustomerStoresListAndPagHtml();
+
+      return `
+        <div class="space-y-3">
+          <div class="bg-white rounded-3xl p-4 shadow-lg border border-white space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="font-extrabold text-slate-900 text-sm">Belanja Toko & UMKM Warga</h3>
+              <button type="button" onclick="window.openCustomerCartModal()" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-xs shadow">
+                🛒 Keranjang (${cartCount})
+              </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input id="searchInput_custStores" type="text" value="${escapeHtml(st.search)}" oninput="window.handleSearchInput('custStores', this.value)"
+                placeholder="Cari toko / menu..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+              <select onchange="paginationState.custStores.category=this.value; paginationState.custStores.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                ${cats.map((c) => `<option value="${escapeHtml(c)}" ${st.category === c ? 'selected' : ''}>${c === 'ALL' ? 'Semua Kategori' : escapeHtml(c)}</option>`).join('')}
+              </select>
+              <select onchange="paginationState.custStores.perPage=Number(this.value); paginationState.custStores.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                ${[3, 5, 10, 15, 20, 25].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div id="custStoresListSlot" class="space-y-2.5">${listHtml}</div>
+          <div id="custStoresPagSlot">${pagHtml}</div>
+        </div>
+      `;
+    }
+
+    function getCustomerStoresListAndPagHtml() {
+      const st = paginationState.custStores;
       const filtered = appState.stores.filter((s) => {
         const matchCat = st.category === 'ALL' || s.category === st.category;
         const q = st.search.toLowerCase();
@@ -2150,66 +2301,51 @@
       const totalPages = Math.max(1, Math.ceil(filtered.length / st.perPage));
       if (st.page > totalPages) st.page = totalPages;
       const paged = filtered.slice((st.page - 1) * st.perPage, st.page * st.perPage);
-      const cartCount = Object.values(customerCart.items).reduce((a, b) => a + b, 0);
+      return {
+        listHtml: renderCustomerStoresListHtml(paged),
+        pagHtml: renderPaginationControls('custStores', totalPages)
+      };
+    }
 
-      return `
-        <div class="space-y-3">
-          <div class="bg-white rounded-3xl p-4 shadow-lg border border-white space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="font-extrabold text-slate-900 text-sm">Belanja Toko & UMKM Warga</h3>
-              <button type="button" onclick="window.openCustomerCartModal()" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-xs shadow">
-                🛒 Keranjang (${cartCount})
-              </button>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input type="text" value="${escapeHtml(st.search)}" oninput="paginationState.custStores.search=this.value; paginationState.custStores.page=1; renderApp(true);"
-                placeholder="Cari toko / menu..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-              <select onchange="paginationState.custStores.category=this.value; paginationState.custStores.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
-                ${cats.map((c) => `<option value="${escapeHtml(c)}" ${st.category === c ? 'selected' : ''}>${c === 'ALL' ? 'Semua Kategori' : escapeHtml(c)}</option>`).join('')}
-              </select>
-              <select onchange="paginationState.custStores.perPage=Number(this.value); paginationState.custStores.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
-                ${[3, 5, 10, 15, 20, 25].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
-              </select>
-            </div>
-          </div>
-
-          <div class="space-y-2.5">
-            ${
-              paged.length === 0
-                ? `<div class="bg-white rounded-3xl p-6 text-center text-xs text-slate-400">Belum ada toko terdaftar untuk kategori ini.</div>`
-                : paged
-                    .map(
-                      (store) => `
-                <div class="bg-white rounded-3xl p-3.5 shadow border border-white flex items-center gap-3">
-                  <div class="w-16 h-16 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-2xl overflow-hidden shrink-0">
-                    ${
-                      store.photoUrl
-                        ? `<img src="${store.photoUrl}" alt="${escapeHtml(store.name)}" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='🏪'" />`
-                        : `<span>🏪</span>`
-                    }
-                  </div>
-                  <div class="flex-1 min-w-0">
-                    <span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">${escapeHtml(store.category)}</span>
-                    <h4 class="font-extrabold text-slate-900 text-sm mt-1 truncate">${escapeHtml(store.name)}</h4>
-                    <p class="text-[11px] text-slate-500 truncate">📍 ${escapeHtml(store.address)}</p>
-                    <button type="button" onclick="window.openStoreShowcaseModal('${store.id}')" class="mt-2 w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm">
-                      Lihat Menu & Belanja (${(store.products || []).length} item)
-                    </button>
-                  </div>
+    function renderCustomerStoresListHtml(paged) {
+      if (paged.length === 0) {
+        return `<div class="bg-white rounded-3xl p-6 text-center text-xs text-slate-400">Belum ada toko terdaftar untuk pencarian / kategori ini.</div>`;
+      }
+      return paged
+        .map((store) => {
+          const isStoreOpen = store.open !== false;
+          return `
+            <div class="bg-white rounded-3xl p-3.5 shadow border ${isStoreOpen ? 'border-white' : 'border-rose-200 opacity-90'} flex items-center gap-3">
+              <div class="w-16 h-16 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-2xl overflow-hidden shrink-0">
+                ${
+                  store.photoUrl
+                    ? `<img src="${store.photoUrl}" alt="${escapeHtml(store.name)}" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='🏪'" />`
+                    : `<span>🏪</span>`
+                }
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[10px] font-extrabold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">${escapeHtml(store.category)}</span>
+                  <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${isStoreOpen ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                    ${isStoreOpen ? '● Buka / Aktif' : '● Tutup / Non-Aktif'}
+                  </span>
                 </div>
-              `
-                    )
-                    .join('')
-            }
-          </div>
-          ${renderPaginationControls('custStores', totalPages)}
-        </div>
-      `;
+                <h4 class="font-extrabold text-slate-900 text-sm mt-1 truncate">${escapeHtml(store.name)}</h4>
+                <p class="text-[11px] text-slate-500 truncate">📍 ${escapeHtml(store.address)}</p>
+                <button type="button" onclick="window.openStoreShowcaseModal('${store.id}')" class="mt-2 w-full py-2 rounded-xl ${isStoreOpen ? 'bg-blue-600 hover:bg-blue-700 text-white' : 'bg-slate-200 text-slate-700'} font-bold text-xs shadow-sm">
+                  ${isStoreOpen ? `Lihat Menu & Belanja (${(store.products || []).length} item)` : `Lihat Etalase Toko (Sedang Tutup)`}
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
     }
 
     function openStoreShowcaseModal(storeId) {
       const store = appState.stores.find((s) => s.id === storeId);
       if (!store) return;
+      const isStoreOpen = store.open !== false;
       const prods = store.products || [];
       document.getElementById('genericModalTitle').textContent = store.name;
       document.getElementById('genericModalBody').innerHTML = `
@@ -2223,11 +2359,24 @@
               }
             </div>
             <div class="text-xs min-w-0">
-              <span class="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-extrabold">${escapeHtml(store.category)}</span>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-extrabold">${escapeHtml(store.category)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isStoreOpen ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                  ${isStoreOpen ? 'Toko Buka' : 'Toko Tutup / Non-Aktif'}
+                </span>
+              </div>
               <p class="font-extrabold text-slate-900 mt-1 truncate">${escapeHtml(store.name)}</p>
               <p class="text-slate-600 truncate">📍 ${escapeHtml(store.address)}</p>
             </div>
           </div>
+
+          ${
+            !isStoreOpen
+              ? `<div class="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 text-center">
+                   Toko sedang Non-Aktif / Tutup sementara. Pemesanan dikunci hingga toko dibuka kembali oleh Merchant.
+                 </div>`
+              : ''
+          }
 
           ${
             prods.length === 0
@@ -2251,16 +2400,16 @@
                           <p class="text-xs font-black text-blue-700 mt-0.5">${formatRp(p.price)} <span class="text-[10px] font-normal text-slate-400">(Stok: ${p.stock})</span></p>
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0">
-                          <button type="button" onclick="window.updateCartItemQty('${storeId}', '${p.id}', -1)" class="w-7 h-7 rounded-lg bg-slate-200 font-black text-xs">-</button>
+                          <button type="button" ${!isStoreOpen ? 'disabled' : ''} onclick="window.updateCartItemQty('${storeId}', '${p.id}', -1)" class="w-7 h-7 rounded-lg bg-slate-200 font-black text-xs disabled:opacity-40">-</button>
                           <span class="w-5 text-center text-xs font-extrabold">${qty}</span>
-                          <button type="button" onclick="window.updateCartItemQty('${storeId}', '${p.id}', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-black text-xs">+</button>
+                          <button type="button" ${!isStoreOpen ? 'disabled' : ''} onclick="window.updateCartItemQty('${storeId}', '${p.id}', 1)" class="w-7 h-7 rounded-lg bg-blue-600 text-white font-black text-xs disabled:opacity-40">+</button>
                         </div>
                       </div>
                     `;
                   })
                   .join('')
           }
-          <button type="button" onclick="window.openCustomerCartModal()" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-xs shadow">
+          <button type="button" ${!isStoreOpen ? 'disabled' : ''} onclick="window.openCustomerCartModal()" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 disabled:bg-slate-300 disabled:text-slate-500 text-slate-950 font-extrabold text-xs shadow">
             Ke Keranjang & Checkout ➔
           </button>
         </div>
@@ -2269,11 +2418,15 @@
     }
 
     function updateCartItemQty(storeId, productId, delta) {
+      const store = appState.stores.find((s) => s.id === storeId);
+      if (!store || store.open === false) {
+        showToast('Toko sedang tutup / non-aktif.', 'warning');
+        return;
+      }
       if (customerCart.storeId && customerCart.storeId !== storeId && Object.keys(customerCart.items).length > 0) {
         customerCart.items = {};
       }
       customerCart.storeId = storeId;
-      const store = appState.stores.find((s) => s.id === storeId);
       const prod = (store?.products || []).find((p) => p.id === productId);
       const cur = customerCart.items[productId] || 0;
       const next = Math.max(0, Math.min(prod ? prod.stock : 99, cur + delta));
@@ -2340,6 +2493,10 @@
       const store = appState.stores.find((s) => s.id === customerCart.storeId);
       if (!user || !store || !customerCart.deliveryAddress.trim()) {
         showToast('Lengkapi alamat pengantaran terlebih dahulu.', 'error');
+        return;
+      }
+      if (store.open === false) {
+        showToast('Maaf, toko baru saja ditutup / non-aktif.', 'error');
         return;
       }
       const total = subtotal + deliveryFee;
@@ -2537,20 +2694,12 @@
 
     function renderCustomerHistoryTab(user) {
       const st = paginationState.custHistory;
-      const filtered = appState.orders.filter((o) => {
-        if (o.customerId !== user.id) return false;
-        const matchSt = st.status === 'ALL' || o.status === st.status;
-        const q = st.search.toLowerCase();
-        return matchSt && (!q || o.code.toLowerCase().includes(q) || o.dropoffAddress.toLowerCase().includes(q));
-      });
-      const totalPages = Math.max(1, Math.ceil(filtered.length / st.perPage));
-      if (st.page > totalPages) st.page = totalPages;
-      const paged = filtered.slice((st.page - 1) * st.perPage, st.page * st.perPage);
+      const { listHtml, pagHtml } = getCustomerHistoryListAndPagHtml(user);
 
       return `
         <div class="bg-white rounded-3xl p-4 shadow-lg border border-white space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input type="text" value="${escapeHtml(st.search)}" oninput="paginationState.custHistory.search=this.value; paginationState.custHistory.page=1; renderApp(true);" placeholder="Cari kode/tujuan..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <input id="searchInput_custHistory" type="text" value="${escapeHtml(st.search)}" oninput="window.handleSearchInput('custHistory', this.value)" placeholder="Cari kode/tujuan..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
             <select onchange="paginationState.custHistory.status=this.value; paginationState.custHistory.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
               <option value="ALL">Semua Status</option>
               <option value="COMPLETED">COMPLETED</option>
@@ -2561,13 +2710,29 @@
               ${[3, 5, 10, 15, 20, 25].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
             </select>
           </div>
-          <div class="space-y-2">
-            ${
-              paged.length === 0
-                ? `<p class="text-xs text-slate-400 text-center py-4">Belum ada riwayat pesanan.</p>`
-                : paged
-                    .map(
-                      (o) => `
+          <div id="custHistoryListSlot" class="space-y-2">${listHtml}</div>
+          <div id="custHistoryPagSlot">${pagHtml}</div>
+        </div>
+      `;
+    }
+
+    function getCustomerHistoryListAndPagHtml(user) {
+      const st = paginationState.custHistory;
+      const filtered = appState.orders.filter((o) => {
+        if (o.customerId !== user.id) return false;
+        const matchSt = st.status === 'ALL' || o.status === st.status;
+        const q = st.search.toLowerCase();
+        return matchSt && (!q || o.code.toLowerCase().includes(q) || o.dropoffAddress.toLowerCase().includes(q));
+      });
+      const totalPages = Math.max(1, Math.ceil(filtered.length / st.perPage));
+      if (st.page > totalPages) st.page = totalPages;
+      const paged = filtered.slice((st.page - 1) * st.perPage, st.page * st.perPage);
+      const listHtml =
+        paged.length === 0
+          ? `<p class="text-xs text-slate-400 text-center py-4">Belum ada riwayat pesanan.</p>`
+          : paged
+              .map(
+                (o) => `
                   <div class="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs">
                     <div class="min-w-0">
                       <span class="font-black text-blue-700">#${escapeHtml(o.code)}</span> • <span class="font-bold">${o.status}</span>
@@ -2579,43 +2744,51 @@
                     </div>
                   </div>
                 `
-                    )
-                    .join('')
-            }
-          </div>
-          ${renderPaginationControls('custHistory', totalPages)}
-        </div>
-      `;
+              )
+              .join('');
+      return { listHtml, pagHtml: renderPaginationControls('custHistory', totalPages) };
     }
 
     /*************************************************************************
-     * 10. PORTAL DRIVER OJEK
+     * 10. PORTAL DRIVER OJEK (DENGAN TOMBOL AKTIF & NON-AKTIF)
      *************************************************************************/
+    async function setDriverOnlineStatus(isOnline) {
+      const driver = appState.users.find((u) => u.id === currentSession.userId);
+      if (!driver) return;
+      driver.isOnline = Boolean(isOnline);
+      await syncDocToCloud('users');
+      showToast(
+        driver.isOnline
+          ? 'Status Driver: AKTIF (Siap menerima order).'
+          : 'Status Driver: NON-AKTIF (Istirahat).',
+        driver.isOnline ? 'success' : 'warning'
+      );
+      renderApp(true);
+    }
+
     function renderDriverPortal(container) {
       const driver = appState.users.find((u) => u.id === currentSession.userId);
       if (!driver) return;
+      const isDriverOnline = driver.isOnline !== false;
 
       const pendingOrders = appState.orders.filter((o) => o.status === 'PENDING');
       const activeOrders = appState.orders.filter((o) => o.driverId === driver.id && ['ACCEPTED', 'PICKED_UP'].includes(o.status));
       const myPayouts = appState.finance.filter((w) => w.userId === driver.id && w.type === 'PAYOUT_DRIVER');
 
       const st = paginationState.driverOrders;
-      const history = appState.orders.filter((o) => {
-        if (o.driverId !== driver.id) return false;
-        const matchPay = st.payMethod === 'ALL' || o.payMethod === st.payMethod;
-        const q = st.search.toLowerCase();
-        return matchPay && (!q || o.code.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q));
-      });
-      const totalPages = Math.max(1, Math.ceil(history.length / st.perPage));
-      if (st.page > totalPages) st.page = totalPages;
-      const paged = history.slice((st.page - 1) * st.perPage, st.page * st.perPage);
+      const { listHtml: driverHistoryHtml, pagHtml: driverHistoryPagHtml } = getDriverOrdersListAndPagHtml(driver);
 
       container.innerHTML = `
         <div class="space-y-3">
           <div class="bg-white rounded-3xl p-4 shadow-lg border border-white space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <span class="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">PORTAL DRIVER OJEK</span>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">PORTAL DRIVER OJEK</span>
+                  <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${isDriverOnline ? 'bg-emerald-600 text-white' : 'bg-rose-100 text-rose-700'}">
+                    ${isDriverOnline ? '● AKTIF' : '● NON-AKTIF'}
+                  </span>
+                </div>
                 <h2 class="text-base font-black text-slate-900 mt-1">${escapeHtml(driver.name)}</h2>
                 <p class="text-[11px] text-slate-500">Plat: <b class="font-mono text-slate-800">${escapeHtml(driver.plateNumber || '-')}</b> • ${escapeHtml(driver.vehicle || 'Mitra Driver')}</p>
               </div>
@@ -2623,6 +2796,33 @@
                 Keluar
               </button>
             </div>
+
+            <!-- TOMBOL AKTIF & NON-AKTIF DRIVER -->
+            <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+              <div>
+                <p class="text-[11px] font-extrabold text-slate-800">Status Operasional Driver</p>
+                <p class="text-[10px] text-slate-500">${isDriverOnline ? 'Siap menerima & mengambil order masuk' : 'Sedang istirahat (order baru dikunci)'}</p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="window.setDriverOnlineStatus(true)"
+                  class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    isDriverOnline
+                      ? 'bg-emerald-600 text-white shadow'
+                      : 'bg-white border border-slate-300 text-slate-600 hover:bg-emerald-50'
+                  }">
+                  Aktif
+                </button>
+                <button type="button" onclick="window.setDriverOnlineStatus(false)"
+                  class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    !isDriverOnline
+                      ? 'bg-rose-600 text-white shadow'
+                      : 'bg-white border border-slate-300 text-slate-600 hover:bg-rose-50'
+                  }">
+                  Non-Aktif
+                </button>
+              </div>
+            </div>
+
             <div class="grid grid-cols-2 gap-2">
               <div class="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
                 <p class="text-[10px] font-bold text-emerald-700">Pendapatan Non-Tunai</p>
@@ -2635,11 +2835,18 @@
             </div>
           </div>
 
-          <div class="bg-white rounded-3xl p-4 shadow-lg border-2 ${pendingOrders.length > 0 ? 'border-amber-400' : 'border-white'} space-y-2.5">
+          <div class="bg-white rounded-3xl p-4 shadow-lg border-2 ${pendingOrders.length > 0 && isDriverOnline ? 'border-amber-400' : 'border-white'} space-y-2.5">
             <div class="flex items-center justify-between">
               <h3 class="font-extrabold text-slate-900 text-sm">🔔 Order Masuk (${pendingOrders.length})</h3>
               <span class="text-[10px] font-bold text-slate-500">1 Driver Eksklusif</span>
             </div>
+            ${
+              !isDriverOnline
+                ? `<div class="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 text-center">
+                     Status Anda sedang <b>NON-AKTIF</b>. Tekan tombol <b>Aktif</b> di atas untuk mengambil order masuk.
+                   </div>`
+                : ''
+            }
             ${
               pendingOrders.length === 0
                 ? `<p class="text-xs text-slate-400 text-center py-3">Belum ada order masuk.</p>`
@@ -2653,8 +2860,8 @@
                       </div>
                       <p>🔵 <b>Jemput:</b> ${escapeHtml(o.pickupAddress)}</p>
                       <p>🔴 <b>Tujuan:</b> ${escapeHtml(o.dropoffAddress)}</p>
-                      <button type="button" onclick="window.claimOrderByDriver('${o.id}')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow">
-                        ⚡ Ambil Order Ini
+                      <button type="button" ${!isDriverOnline ? 'disabled' : ''} onclick="window.claimOrderByDriver('${o.id}')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-extrabold text-xs shadow">
+                        ${isDriverOnline ? '⚡ Ambil Order Ini' : '🔒 Aktifkan Status Driver untuk Ambil Order'}
                       </button>
                     </div>
                   `
@@ -2726,7 +2933,7 @@
           <div class="bg-white rounded-3xl p-4 shadow-lg border border-white space-y-2.5">
             <h3 class="font-extrabold text-slate-900 text-sm">Riwayat Order Driver</h3>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input type="text" value="${escapeHtml(st.search)}" oninput="paginationState.driverOrders.search=this.value; paginationState.driverOrders.page=1; renderApp(true);" placeholder="Cari kode/customer..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+              <input id="searchInput_driverOrders" type="text" value="${escapeHtml(st.search)}" oninput="window.handleSearchInput('driverOrders', this.value)" placeholder="Cari kode/customer..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
               <select onchange="paginationState.driverOrders.payMethod=this.value; paginationState.driverOrders.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
                 <option value="ALL">Semua Bayar</option>
                 <option value="SALDO">SALDO</option>
@@ -2736,34 +2943,50 @@
                 ${[1, 3, 5, 10, 15, 20, 25].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
               </select>
             </div>
-            <div class="space-y-2">
-              ${
-                paged.length === 0
-                  ? `<p class="text-xs text-slate-400 text-center py-3">Belum ada riwayat order.</p>`
-                  : paged
-                      .map(
-                        (o) => `
-                    <div class="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                      <div class="min-w-0 pr-2">
-                        <span class="font-black">#${escapeHtml(o.code)}</span> • <b>${o.status}</b> (${o.payMethod})
-                        <p class="text-slate-600 truncate">${escapeHtml(o.pickupAddress)} ➔ ${escapeHtml(o.dropoffAddress)}</p>
-                      </div>
-                      <span class="font-black text-emerald-700 shrink-0">+${formatRp(o.driverEarning)}</span>
-                    </div>
-                  `
-                      )
-                      .join('')
-              }
-            </div>
-            ${renderPaginationControls('driverOrders', totalPages)}
+            <div id="driverOrdersListSlot" class="space-y-2">${driverHistoryHtml}</div>
+            <div id="driverOrdersPagSlot">${driverHistoryPagHtml}</div>
           </div>
         </div>
       `;
     }
 
+    function getDriverOrdersListAndPagHtml(driver) {
+      const st = paginationState.driverOrders;
+      const history = appState.orders.filter((o) => {
+        if (o.driverId !== driver.id) return false;
+        const matchPay = st.payMethod === 'ALL' || o.payMethod === st.payMethod;
+        const q = st.search.toLowerCase();
+        return matchPay && (!q || o.code.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q));
+      });
+      const totalPages = Math.max(1, Math.ceil(history.length / st.perPage));
+      if (st.page > totalPages) st.page = totalPages;
+      const paged = history.slice((st.page - 1) * st.perPage, st.page * st.perPage);
+      const listHtml =
+        paged.length === 0
+          ? `<p class="text-xs text-slate-400 text-center py-3">Belum ada riwayat order.</p>`
+          : paged
+              .map(
+                (o) => `
+                  <div class="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
+                    <div class="min-w-0 pr-2">
+                      <span class="font-black">#${escapeHtml(o.code)}</span> • <b>${o.status}</b> (${o.payMethod})
+                      <p class="text-slate-600 truncate">${escapeHtml(o.pickupAddress)} ➔ ${escapeHtml(o.dropoffAddress)}</p>
+                    </div>
+                    <span class="font-black text-emerald-700 shrink-0">+${formatRp(o.driverEarning)}</span>
+                  </div>
+                `
+              )
+              .join('');
+      return { listHtml, pagHtml: renderPaginationControls('driverOrders', totalPages) };
+    }
+
     async function claimOrderByDriver(orderId) {
       const driver = appState.users.find((u) => u.id === currentSession.userId);
       if (!driver) return;
+      if (driver.isOnline === false) {
+        showToast('Aktifkan status Driver terlebih dahulu sebelum mengambil order.', 'warning');
+        return;
+      }
       const localOrd = appState.orders.find((o) => o.id === orderId);
       if (!localOrd || localOrd.status !== 'PENDING' || localOrd.driverId) {
         showToast('Order sudah diambil Driver lain.', 'error');
@@ -2902,7 +3125,7 @@
           if (!uid) return;
           const u = appState.users.find((x) => x.id === uid);
           const acq = appState.sales.find(
-            (a) => a.verified !== false && (a.targetUserId === uid || (u && a.targetPhone === u.phone))
+            (a) => a.verified !== false && (a.targetUserId === uid || (u && normalizePhone(a.targetPhone) === normalizePhone(u.phone)))
           );
           if (acq) matchedAcqs.push({ acq, roleLabel });
         };
@@ -2985,39 +3208,92 @@
     }
 
     /*************************************************************************
-     * 11. PORTAL MERCHANT / TOKO (UPLOAD FOTO TOKO & FOTO MENU/PRODUK)
+     * 11. PORTAL MERCHANT / TOKO (DENGAN TOMBOL AKTIF & NON-AKTIF)
      *************************************************************************/
+    async function setMerchantStoresActiveStatus(isOpen) {
+      const mrc = appState.users.find((u) => u.id === currentSession.userId);
+      if (!mrc) return;
+      mrc.isOnline = Boolean(isOpen);
+      const myStores = appState.stores.filter((s) => s.ownerId === mrc.id);
+      myStores.forEach((s) => {
+        s.open = Boolean(isOpen);
+      });
+      await syncDocToCloud('users');
+      await syncDocToCloud('stores');
+      showToast(
+        isOpen ? 'Status Toko Merchant: AKTIF (Buka).' : 'Status Toko Merchant: NON-AKTIF (Tutup sementara).',
+        isOpen ? 'success' : 'warning'
+      );
+      renderApp(true);
+    }
+
+    async function toggleSingleStoreOpenStatus(storeId, isOpen) {
+      const s = appState.stores.find((x) => x.id === storeId);
+      if (!s) return;
+      s.open = Boolean(isOpen);
+      await syncDocToCloud('stores');
+      showToast(`Toko "${s.name}" diatur menjadi ${s.open ? 'AKTIF (Buka)' : 'NON-AKTIF (Tutup)'}.`, s.open ? 'success' : 'warning');
+      renderApp(true);
+    }
+
     function renderMerchantPortal(container) {
       const mrc = appState.users.find((u) => u.id === currentSession.userId);
       if (!mrc) return;
       const myStores = appState.stores.filter((s) => s.ownerId === mrc.id);
+      const isMerchantActive = myStores.length > 0 ? myStores.some((s) => s.open !== false) : mrc.isOnline !== false;
       const totalProducts = myStores.reduce((sum, s) => sum + (s.products || []).length, 0);
       const myPayouts = appState.finance.filter((w) => w.userId === mrc.id && w.type === 'PAYOUT_MERCHANT');
 
       const st = paginationState.merchantOrders;
-      const myOrders = appState.orders.filter((o) => {
-        if (o.merchantOwnerId !== mrc.id) return false;
-        const q = st.search.toLowerCase();
-        return !q || o.code.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q);
-      });
-      const totalPages = Math.max(1, Math.ceil(myOrders.length / st.perPage));
-      if (st.page > totalPages) st.page = totalPages;
-      const paged = myOrders.slice((st.page - 1) * st.perPage, st.page * st.perPage);
+      const { listHtml: merchantOrdersHtml, pagHtml: merchantOrdersPagHtml } = getMerchantOrdersListAndPagHtml(mrc);
 
       container.innerHTML = `
         <div class="space-y-3">
-          <div class="bg-white rounded-3xl p-4 shadow-lg border border-white flex flex-wrap items-center justify-between gap-2.5">
-            <div>
-              <span class="text-[10px] font-extrabold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">PORTAL MERCHANT / TOKO</span>
-              <h2 class="text-base font-black text-slate-900 mt-1">${escapeHtml(mrc.name)}</h2>
-              <p class="text-[11px] text-slate-500">HP: ${escapeHtml(mrc.phone)} • GoPay/Rek: ${escapeHtml(mrc.payoutAccount || '-')}</p>
-            </div>
-            <div class="flex items-center gap-2">
-              <div class="bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 text-right">
-                <p class="text-[10px] font-bold text-amber-800">Dana Toko</p>
-                <p class="text-sm font-black text-slate-900">${formatRp(mrc.walletBalance || 0)}</p>
+          <div class="bg-white rounded-3xl p-4 shadow-lg border border-white space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[10px] font-extrabold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">PORTAL MERCHANT / TOKO</span>
+                  <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${isMerchantActive ? 'bg-emerald-600 text-white' : 'bg-rose-100 text-rose-700'}">
+                    ${isMerchantActive ? '● TOKO AKTIF' : '● TOKO NON-AKTIF'}
+                  </span>
+                </div>
+                <h2 class="text-base font-black text-slate-900 mt-1">${escapeHtml(mrc.name)}</h2>
+                <p class="text-[11px] text-slate-500">HP: ${escapeHtml(mrc.phone)} • GoPay/Rek: ${escapeHtml(mrc.payoutAccount || '-')}</p>
               </div>
-              <button type="button" onclick="window.logoutCurrentPortal()" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-extrabold text-xs">Keluar</button>
+              <div class="flex items-center gap-2">
+                <div class="bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 text-right">
+                  <p class="text-[10px] font-bold text-amber-800">Dana Toko</p>
+                  <p class="text-sm font-black text-slate-900">${formatRp(mrc.walletBalance || 0)}</p>
+                </div>
+                <button type="button" onclick="window.logoutCurrentPortal()" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-extrabold text-xs">Keluar</button>
+              </div>
+            </div>
+
+            <!-- TOMBOL AKTIF & NON-AKTIF MERCHANT -->
+            <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+              <div>
+                <p class="text-[11px] font-extrabold text-slate-800">Status Operasional Toko</p>
+                <p class="text-[10px] text-slate-500">${isMerchantActive ? 'Toko buka & menerima pesanan warga' : 'Toko tutup sementara (tidak dapat dipesan)'}</p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="window.setMerchantStoresActiveStatus(true)"
+                  class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    isMerchantActive
+                      ? 'bg-emerald-600 text-white shadow'
+                      : 'bg-white border border-slate-300 text-slate-600 hover:bg-emerald-50'
+                  }">
+                  Aktif
+                </button>
+                <button type="button" onclick="window.setMerchantStoresActiveStatus(false)"
+                  class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    !isMerchantActive
+                      ? 'bg-rose-600 text-white shadow'
+                      : 'bg-white border border-slate-300 text-slate-600 hover:bg-rose-50'
+                  }">
+                  Non-Aktif
+                </button>
+              </div>
             </div>
           </div>
 
@@ -3032,29 +3308,41 @@
                 myStores.length === 0
                   ? `<p class="text-xs text-slate-400 text-center py-3">Belum ada toko. Klik + Toko Baru untuk membuat toko & unggah foto toko.</p>`
                   : myStores
-                      .map(
-                        (s) => `
-                    <div class="p-3 rounded-2xl border border-slate-200 flex items-center justify-between gap-2.5 text-xs">
-                      <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="w-12 h-12 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center text-lg overflow-hidden shrink-0">
-                          ${
-                            s.photoUrl
-                              ? `<img src="${s.photoUrl}" alt="Foto Toko" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='🏪'" />`
-                              : `<span>🏪</span>`
-                          }
-                        </div>
-                        <div class="min-w-0">
-                          <p class="font-extrabold text-slate-900 truncate">${escapeHtml(s.name)}</p>
-                          <p class="text-[11px] text-amber-700 font-semibold">${escapeHtml(s.category)}</p>
-                          <p class="text-[11px] text-slate-500 truncate">${escapeHtml(s.address)}</p>
-                        </div>
-                      </div>
-                      <button type="button" onclick="window.openEditStoreModal('${s.id}')" class="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold shrink-0">
-                        📷 Edit / Foto Toko
-                      </button>
-                    </div>
-                  `
-                      )
+                      .map((s) => {
+                        const sOpen = s.open !== false;
+                        return `
+                          <div class="p-3 rounded-2xl border border-slate-200 space-y-2 text-xs">
+                            <div class="flex items-center justify-between gap-2.5">
+                              <div class="flex items-center gap-2.5 min-w-0">
+                                <div class="w-12 h-12 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center text-lg overflow-hidden shrink-0">
+                                  ${
+                                    s.photoUrl
+                                      ? `<img src="${s.photoUrl}" alt="Foto Toko" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='🏪'" />`
+                                      : `<span>🏪</span>`
+                                  }
+                                </div>
+                                <div class="min-w-0">
+                                  <p class="font-extrabold text-slate-900 truncate">${escapeHtml(s.name)}</p>
+                                  <p class="text-[11px] text-amber-700 font-semibold">${escapeHtml(s.category)}</p>
+                                  <p class="text-[11px] text-slate-500 truncate">${escapeHtml(s.address)}</p>
+                                </div>
+                              </div>
+                              <button type="button" onclick="window.openEditStoreModal('${s.id}')" class="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold shrink-0">
+                                📷 Edit
+                              </button>
+                            </div>
+                            <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                              <span class="text-[11px] font-bold ${sOpen ? 'text-emerald-700' : 'text-rose-700'}">
+                                ${sOpen ? '● Status Toko: Aktif (Buka)' : '● Status Toko: Non-Aktif (Tutup)'}
+                              </span>
+                              <div class="flex gap-1">
+                                <button type="button" onclick="window.toggleSingleStoreOpenStatus('${s.id}', true)" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${sOpen ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}">Aktif</button>
+                                <button type="button" onclick="window.toggleSingleStoreOpenStatus('${s.id}', false)" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${!sOpen ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'}">Non-Aktif</button>
+                              </div>
+                            </div>
+                          </div>
+                        `;
+                      })
                       .join('')
               }
             </div>
@@ -3106,32 +3394,14 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="font-extrabold text-slate-900 text-sm">Pesanan Toko</h3>
               <div class="flex gap-2">
-                <input type="text" value="${escapeHtml(st.search)}" oninput="paginationState.merchantOrders.search=this.value; paginationState.merchantOrders.page=1; renderApp(true);" placeholder="Cari..." class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs" />
+                <input id="searchInput_merchantOrders" type="text" value="${escapeHtml(st.search)}" oninput="window.handleSearchInput('merchantOrders', this.value)" placeholder="Cari..." class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs" />
                 <select onchange="paginationState.merchantOrders.perPage=Number(this.value); paginationState.merchantOrders.page=1; renderApp(true);" class="px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs bg-white">
                   ${[1, 3, 5, 10, 15, 20, 25].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n}</option>`).join('')}
                 </select>
               </div>
             </div>
-            <div class="space-y-2">
-              ${
-                paged.length === 0
-                  ? `<p class="text-xs text-slate-400 text-center py-3">Belum ada pesanan toko.</p>`
-                  : paged
-                      .map(
-                        (o) => `
-                    <div class="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs">
-                      <div class="min-w-0">
-                        <span class="font-black text-amber-700">#${escapeHtml(o.code)}</span> • <b>${escapeHtml(o.customerName)}</b> (${o.status})
-                        <p class="text-slate-600 truncate">${(o.items || []).map((i) => `${i.qty}x ${i.name}`).join(', ')}</p>
-                      </div>
-                      <button type="button" onclick="window.openChatModal('${o.id}')" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold shrink-0">💬 Chat (${(o.chatMessages || []).length})</button>
-                    </div>
-                  `
-                      )
-                      .join('')
-              }
-            </div>
-            ${renderPaginationControls('merchantOrders', totalPages)}
+            <div id="merchantOrdersListSlot" class="space-y-2">${merchantOrdersHtml}</div>
+            <div id="merchantOrdersPagSlot">${merchantOrdersPagHtml}</div>
           </div>
 
           <div class="bg-white rounded-3xl p-4 shadow-lg border border-white space-y-2.5">
@@ -3158,6 +3428,35 @@
           </div>
         </div>
       `;
+    }
+
+    function getMerchantOrdersListAndPagHtml(mrc) {
+      const st = paginationState.merchantOrders;
+      const myOrders = appState.orders.filter((o) => {
+        if (o.merchantOwnerId !== mrc.id) return false;
+        const q = st.search.toLowerCase();
+        return !q || o.code.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q);
+      });
+      const totalPages = Math.max(1, Math.ceil(myOrders.length / st.perPage));
+      if (st.page > totalPages) st.page = totalPages;
+      const paged = myOrders.slice((st.page - 1) * st.perPage, st.page * st.perPage);
+      const listHtml =
+        paged.length === 0
+          ? `<p class="text-xs text-slate-400 text-center py-3">Belum ada pesanan toko.</p>`
+          : paged
+              .map(
+                (o) => `
+                  <div class="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                      <span class="font-black text-amber-700">#${escapeHtml(o.code)}</span> • <b>${escapeHtml(o.customerName)}</b> (${o.status})
+                      <p class="text-slate-600 truncate">${(o.items || []).map((i) => `${i.qty}x ${i.name}`).join(', ')}</p>
+                    </div>
+                    <button type="button" onclick="window.openChatModal('${o.id}')" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold shrink-0">💬 Chat (${(o.chatMessages || []).length})</button>
+                  </div>
+                `
+              )
+              .join('');
+      return { listHtml, pagHtml: renderPaginationControls('merchantOrders', totalPages) };
     }
 
     function openAddStoreModal() {
@@ -3424,13 +3723,7 @@
       if (!sales) return;
       const st = paginationState.salesAcq;
       const myAcqs = appState.sales.filter((a) => a.salesId === sales.id);
-      const filtered = myAcqs.filter((a) => {
-        const q = st.search.toLowerCase();
-        return !q || a.targetName.toLowerCase().includes(q) || a.targetPhone.includes(q);
-      });
-      const totalPages = Math.max(1, Math.ceil(filtered.length / st.perPage));
-      if (st.page > totalPages) st.page = totalPages;
-      const paged = filtered.slice((st.page - 1) * st.perPage, st.page * st.perPage);
+      const { listHtml: salesAcqHtml, pagHtml: salesAcqPagHtml } = getSalesAcqListAndPagHtml(sales);
       const autoPin = generateUniqueRandomPin6();
 
       container.innerHTML = `
@@ -3475,39 +3768,50 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="font-extrabold text-slate-900 text-sm">Daftar Inputan Akuisisi</h3>
               <div class="flex gap-2">
-                <input type="text" value="${escapeHtml(st.search)}" oninput="paginationState.salesAcq.search=this.value; paginationState.salesAcq.page=1; renderApp(true);" placeholder="Cari..." class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs" />
+                <input id="searchInput_salesAcq" type="text" value="${escapeHtml(st.search)}" oninput="window.handleSearchInput('salesAcq', this.value)" placeholder="Cari..." class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs" />
                 <select onchange="paginationState.salesAcq.perPage=Number(this.value); paginationState.salesAcq.page=1; renderApp(true);" class="px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs bg-white">
                   ${[1, 3, 5, 10, 15, 20, 25].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n}</option>`).join('')}
                 </select>
               </div>
             </div>
-            <div class="space-y-2">
-              ${
-                paged.length === 0
-                  ? `<p class="text-xs text-slate-400 text-center py-3">Belum ada inputan akuisisi.</p>`
-                  : paged
-                      .map(
-                        (a) => `
-                    <div class="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                      <div>
-                        <span class="font-extrabold">${escapeHtml(a.targetName)}</span>
-                        <span class="ml-1.5 px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px] font-bold uppercase">${a.targetRole}</span>
-                        <p class="text-slate-500">HP: ${escapeHtml(a.targetPhone)} • PIN: ${escapeHtml(a.targetPin)}</p>
-                      </div>
-                      <div class="text-right">
-                        <span class="text-[11px] font-black text-cyan-700 block">+${formatRp(a.totalCommissionEarned || 0)}</span>
-                        <span class="text-[10px] text-slate-400">Komisi</span>
-                      </div>
-                    </div>
-                  `
-                      )
-                      .join('')
-              }
-            </div>
-            ${renderPaginationControls('salesAcq', totalPages)}
+            <div id="salesAcqListSlot" class="space-y-2">${salesAcqHtml}</div>
+            <div id="salesAcqPagSlot">${salesAcqPagHtml}</div>
           </div>
         </div>
       `;
+    }
+
+    function getSalesAcqListAndPagHtml(sales) {
+      const st = paginationState.salesAcq;
+      const myAcqs = appState.sales.filter((a) => a.salesId === sales.id);
+      const filtered = myAcqs.filter((a) => {
+        const q = st.search.toLowerCase();
+        return !q || a.targetName.toLowerCase().includes(q) || a.targetPhone.includes(q);
+      });
+      const totalPages = Math.max(1, Math.ceil(filtered.length / st.perPage));
+      if (st.page > totalPages) st.page = totalPages;
+      const paged = filtered.slice((st.page - 1) * st.perPage, st.page * st.perPage);
+      const listHtml =
+        paged.length === 0
+          ? `<p class="text-xs text-slate-400 text-center py-3">Belum ada inputan akuisisi.</p>`
+          : paged
+              .map(
+                (a) => `
+                  <div class="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
+                    <div>
+                      <span class="font-extrabold">${escapeHtml(a.targetName)}</span>
+                      <span class="ml-1.5 px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px] font-bold uppercase">${a.targetRole}</span>
+                      <p class="text-slate-500">HP: ${escapeHtml(a.targetPhone)} • PIN: ${escapeHtml(a.targetPin)}</p>
+                    </div>
+                    <div class="text-right">
+                      <span class="text-[11px] font-black text-cyan-700 block">+${formatRp(a.totalCommissionEarned || 0)}</span>
+                      <span class="text-[10px] text-slate-400">Komisi</span>
+                    </div>
+                  </div>
+                `
+              )
+              .join('');
+      return { listHtml, pagHtml: renderPaginationControls('salesAcq', totalPages) };
     }
 
     function toggleAcqExtraFields() {
@@ -3525,7 +3829,11 @@
       const targetPin = document.getElementById('acqPinInput').value.trim();
       const targetAddr = document.getElementById('acqAddrInput').value.trim();
 
-      if (appState.users.some((u) => u.phone === targetPhone) || appState.sales.some((a) => a.targetPhone === targetPhone)) {
+      const normTargetPhone = normalizePhone(targetPhone);
+      if (
+        appState.users.some((u) => normalizePhone(u.phone) === normTargetPhone) ||
+        appState.sales.some((a) => normalizePhone(a.targetPhone) === normTargetPhone)
+      ) {
         showToast('Nomor HP sudah terdaftar / sudah diakuisisi Sales lain!', 'error');
         return;
       }
@@ -3550,6 +3858,7 @@
         walletBalance: 0,
         cashCommissionOwed: 0,
         active: true,
+        isOnline: true,
         recruitedBySalesId: sales.id,
         createdAt: new Date().toISOString()
       });
@@ -3586,12 +3895,12 @@
         createdAt: new Date().toISOString()
       });
       await syncDocToCloud('sales');
-      showToast(`Binaan ${targetName} berhasil diakuisisi (PIN: ${targetPin})!`, 'success');
+      showToast(`Binaan ${targetName} berhasil diakuisisi (HP: ${targetPhone} | PIN: ${targetPin})!`, 'success');
       renderApp(true);
     }
 
     /*************************************************************************
-     * 13. PORTAL MASTER ADMIN (PANEL KENDALI LENGKAP)
+     * 13. PORTAL MASTER ADMIN (PANEL KENDALI LENGKAP + ROTASI PIN UTAMA 769108)
      *************************************************************************/
     function renderAdminPortal(container) {
       const s = appState.config;
@@ -3893,42 +4202,102 @@
       const drivers = appState.users.filter((u) => u.role === 'driver');
       return `
         <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-3">
-          <h3 class="font-extrabold text-slate-900 text-base">Komisi Tunai Driver (Order CASH / TUNAI)</h3>
-          ${
-            drivers.length === 0
-              ? `<p class="text-xs text-slate-400 text-center py-6">Belum ada akun driver terdaftar.</p>`
-              : drivers
-                  .map(
-                    (d) => `
-                  <div class="p-3 rounded-2xl border border-slate-200 flex items-center justify-between gap-2 text-xs">
+          <h3 class="font-extrabold text-slate-900 text-base">Komisi Tunai (CASH) Driver</h3>
+          <div class="space-y-2">
+            ${
+              drivers.length === 0
+                ? `<p class="text-xs text-slate-400 text-center py-6">Belum ada akun driver terdaftar.</p>`
+                : drivers
+                    .map(
+                      (d) => `
+                  <div class="p-3 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
-                      <p class="font-extrabold text-slate-900">${escapeHtml(d.name)} <span class="font-mono text-slate-600">(${escapeHtml(d.plateNumber || '-')})</span></p>
-                      <p class="text-rose-700 font-bold mt-0.5">Tagihan Komisi Tunai: ${formatRp(d.cashCommissionOwed || 0)}</p>
+                      <span class="font-extrabold text-slate-900">${escapeHtml(d.name)}</span>
+                      <span class="ml-1 font-mono text-[11px] bg-slate-100 px-1.5 py-0.5 rounded">${escapeHtml(d.plateNumber || '-')}</span>
+                      <p class="text-slate-500 mt-0.5">Tagihan Komisi Tunai: <b class="text-rose-700">${formatRp(d.cashCommissionOwed || 0)}</b></p>
                     </div>
                     ${
                       (d.cashCommissionOwed || 0) > 0
-                        ? `<button type="button" onclick="window.clearDriverCashCommission('${d.id}')" class="px-3 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">Konfirmasi Lunas</button>`
-                        : `<span class="text-emerald-600 font-bold">Lunas</span>`
+                        ? `<button type="button" onclick="window.settleDriverCashCommission('${d.id}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-extrabold">Lunasi Setoran</button>`
+                        : `<span class="text-emerald-700 font-bold">Lunas</span>`
                     }
                   </div>
                 `
-                  )
-                  .join('')
-          }
+                    )
+                    .join('')
+            }
+          </div>
         </div>
       `;
     }
 
-    async function clearDriverCashCommission(driverId) {
+    async function approveWalletRequest(id) {
+      const log = appState.finance.find((w) => w.id === id);
+      if (!log || log.status !== 'PENDING') return;
+      const usr = appState.users.find((u) => u.id === log.userId);
+      if (usr && log.type === 'TOPUP') {
+        usr.walletBalance = (usr.walletBalance || 0) + log.amount;
+        await syncDocToCloud('users');
+      }
+      log.status = 'APPROVED';
+      await syncDocToCloud('finance');
+      showToast('Pengajuan disetujui.', 'success');
+      renderApp(true);
+    }
+
+    async function rejectWalletRequest(id) {
+      const log = appState.finance.find((w) => w.id === id);
+      if (!log || log.status !== 'PENDING') return;
+      const usr = appState.users.find((u) => u.id === log.userId);
+      if (usr && log.type === 'WITHDRAW_CUSTOMER') {
+        usr.walletBalance = (usr.walletBalance || 0) + log.amount;
+        await syncDocToCloud('users');
+      }
+      log.status = 'REJECTED';
+      await syncDocToCloud('finance');
+      showToast('Pengajuan ditolak.', 'info');
+      renderApp(true);
+    }
+
+    async function settleDriverCashCommission(driverId) {
       const drv = appState.users.find((u) => u.id === driverId);
       if (!drv) return;
       drv.cashCommissionOwed = 0;
       await syncDocToCloud('users');
-      showToast(`Setoran komisi tunai ${drv.name} dikonfirmasi lunas.`, 'success');
+      showToast(`Setoran tunai ${drv.name} dilunasi.`, 'success');
       renderApp(true);
     }
 
     function renderAdminUsersTab() {
+      const st = paginationState.adminUsers;
+      const { listHtml, pagHtml } = getAdminUsersListAndPagHtml();
+
+      return `
+        <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-extrabold text-slate-900 text-base">Akun & PIN Mitra (${appState.users.length})</h3>
+            <button type="button" onclick="window.openRegisterAccountModal('driver')" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white font-extrabold text-xs">+ Buat Akun Baru</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input id="searchInput_adminUsers" type="text" value="${escapeHtml(st.search)}" oninput="window.handleSearchInput('adminUsers', this.value)" placeholder="Cari nama / HP / PIN..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <select onchange="paginationState.adminUsers.role=this.value; paginationState.adminUsers.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+              <option value="ALL">Semua Peran</option>
+              <option value="customer">Customer</option>
+              <option value="driver">Driver</option>
+              <option value="merchant">Merchant</option>
+              <option value="sales">Sales</option>
+            </select>
+            <select onchange="paginationState.adminUsers.perPage=Number(this.value); paginationState.adminUsers.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+              ${[1, 3, 5, 10, 15, 20, 25].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
+            </select>
+          </div>
+          <div id="adminUsersListSlot" class="space-y-2">${listHtml}</div>
+          <div id="adminUsersPagSlot">${pagHtml}</div>
+        </div>
+      `;
+    }
+
+    function getAdminUsersListAndPagHtml() {
       const st = paginationState.adminUsers;
       const filtered = appState.users.filter((u) => {
         const matchRole = st.role === 'ALL' || u.role === st.role;
@@ -3938,68 +4307,38 @@
       const totalPages = Math.max(1, Math.ceil(filtered.length / st.perPage));
       if (st.page > totalPages) st.page = totalPages;
       const paged = filtered.slice((st.page - 1) * st.perPage, st.page * st.perPage);
-
-      return `
-        <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-3">
-          <h3 class="font-extrabold text-slate-900 text-base">Akun & PIN Mitra</h3>
-          <div class="grid sm:grid-cols-3 gap-2">
-            <input type="text" value="${escapeHtml(st.search)}" oninput="paginationState.adminUsers.search=this.value; paginationState.adminUsers.page=1; renderApp(true);" placeholder="Cari nama / HP / PIN..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-            <select onchange="paginationState.adminUsers.role=this.value; paginationState.adminUsers.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
-              <option value="ALL">Semua Peran</option>
-              <option value="customer">Customer</option>
-              <option value="driver">Driver</option>
-              <option value="merchant">Merchant</option>
-              <option value="sales">Sales</option>
-            </select>
-            <select onchange="paginationState.adminUsers.perPage=Number(this.value); paginationState.adminUsers.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
-              ${[1, 3, 5, 10, 15, 20, 25, 50].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
-            </select>
-          </div>
-          <div class="space-y-2">
-            ${
-              paged.length === 0
-                ? `<p class="text-xs text-slate-400 text-center py-6">Belum ada akun terdaftar. Gunakan menu Daftar Akun Baru di halaman depan.</p>`
-                : paged
-                    .map(
-                      (u) => `
+      const listHtml =
+        paged.length === 0
+          ? `<p class="text-xs text-slate-400 text-center py-6">Belum ada akun terdaftar.</p>`
+          : paged
+              .map((u) => {
+                const lKey = getLockKey(u.role, u.pin);
+                const isLocked = Boolean(appState.locks && appState.locks[lKey]);
+                return `
                   <div class="p-3 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
-                      <span class="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold uppercase">${u.role}</span>
-                      <b class="text-slate-900 ml-1">${escapeHtml(u.name)}</b>
-                      <span class="ml-2 font-mono bg-slate-100 px-2 py-0.5 rounded font-bold">PIN: ${u.pin}</span>
-                      ${u.plateNumber ? `<span class="ml-1 font-mono bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-bold">${escapeHtml(u.plateNumber)}</span>` : ''}
-                      <p class="text-slate-500 mt-0.5">HP: ${escapeHtml(u.phone)} • Saldo: <b>${formatRp(u.walletBalance || 0)}</b></p>
+                      <span class="font-extrabold text-slate-900">${escapeHtml(u.name)}</span>
+                      <span class="ml-1 px-2 py-0.5 rounded-full bg-slate-100 font-bold uppercase text-[10px]">${u.role}</span>
+                      ${isLocked ? `<span class="ml-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">🔒 Login Aktif</span>` : ''}
+                      <p class="text-slate-500 mt-0.5">HP: <b>${escapeHtml(u.phone)}</b> • PIN: <b class="font-mono text-blue-700">${escapeHtml(u.pin)}</b> • Saldo: <b>${formatRp(u.walletBalance || 0)}</b></p>
                     </div>
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      ${u.photoUrl ? `<button type="button" onclick="window.openUserPhotoModal('${u.id}')" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 font-bold">Lihat Foto</button>` : ''}
-                      <button type="button" onclick="window.toggleUserActiveStatus('${u.id}')" class="px-2.5 py-1.5 rounded-xl font-bold ${u.active !== false ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}">
-                        ${u.active !== false ? 'Disable' : 'Enable'}
-                      </button>
-                      <button type="button" onclick="window.openEditUserModal('${u.id}')" class="px-2.5 py-1.5 rounded-xl bg-blue-100 text-blue-700 font-bold">Edit</button>
-                      <button type="button" onclick="window.deleteUserAccount('${u.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-100 text-rose-700 font-bold">Hapus</button>
+                    <div class="flex flex-wrap gap-1.5">
+                      ${isLocked ? `<button type="button" onclick="window.forceUnlockUserDevice('${escapeHtml(lKey)}')" class="px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 font-bold">Lepas Lock</button>` : ''}
+                      <button type="button" onclick="window.openEditUserModal('${u.id}')" class="px-2.5 py-1.5 rounded-xl bg-blue-50 text-blue-700 font-bold">Edit</button>
+                      <button type="button" onclick="window.toggleUserActiveStatus('${u.id}')" class="px-2.5 py-1.5 rounded-xl ${u.active !== false ? 'bg-slate-100 text-slate-700' : 'bg-emerald-600 text-white'} font-bold">${u.active !== false ? 'Nonaktifkan' : 'Aktifkan'}</button>
+                      <button type="button" onclick="window.deleteUserAccount('${u.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-bold">Hapus</button>
                     </div>
                   </div>
-                `
-                    )
-                    .join('')
-            }
-          </div>
-          ${renderPaginationControls('adminUsers', totalPages)}
-        </div>
-      `;
+                `;
+              })
+              .join('');
+      return { listHtml, pagHtml: renderPaginationControls('adminUsers', totalPages) };
     }
 
-    function openUserPhotoModal(userId) {
-      const u = appState.users.find((x) => x.id === userId);
-      if (!u || !u.photoUrl) return;
-      document.getElementById('genericModalTitle').textContent = `Foto • ${u.name}`;
-      document.getElementById('genericModalBody').innerHTML = `
-        <div class="text-center space-y-2">
-          <img src="${u.photoUrl}" alt="Foto Profil" class="max-h-72 mx-auto rounded-2xl border" onerror="this.style.display='none'" />
-          <p class="text-xs text-slate-600">${escapeHtml(u.plateNumber || '')} ${escapeHtml(u.vehicle || u.role)}</p>
-        </div>
-      `;
-      openModal('genericModal');
+    async function forceUnlockUserDevice(lockKey) {
+      await releaseDeviceLockByKey(lockKey, true);
+      showToast('Kunci perangkat berhasil dilepas.', 'success');
+      renderApp(true);
     }
 
     function openEditUserModal(userId) {
@@ -4008,11 +4347,15 @@
       document.getElementById('genericModalTitle').textContent = `Edit Akun • ${u.name}`;
       document.getElementById('genericModalBody').innerHTML = `
         <form onsubmit="window.saveEditedUser(event, '${userId}')" class="space-y-3">
-          <input id="editUsrName" type="text" required value="${escapeHtml(u.name)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
-          <input id="editUsrPhone" type="tel" required value="${escapeHtml(u.phone)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
-          ${u.role === 'driver' ? `<input id="editUsrPlate" type="text" value="${escapeHtml(u.plateNumber || '')}" placeholder="Plat Motor" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono font-bold uppercase" />` : ''}
-          <input id="editUsrPin" type="text" pattern="\\d{6}" maxlength="6" required value="${escapeHtml(u.pin)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold tracking-widest" />
-          <input id="editUsrBalance" type="number" value="${u.walletBalance || 0}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+          <input id="edUsrName" type="text" required value="${escapeHtml(u.name)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+          <input id="edUsrPhone" type="tel" required value="${escapeHtml(u.phone)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+          <input id="edUsrPin" type="text" maxlength="6" pattern="\\d{6}" required value="${escapeHtml(u.pin)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-black tracking-widest" />
+          <input id="edUsrWallet" type="number" required value="${u.walletBalance || 0}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+          ${
+            u.role === 'driver'
+              ? `<input id="edUsrPlate" type="text" value="${escapeHtml(u.plateNumber || '')}" placeholder="Plat Nomor" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono font-bold uppercase" />`
+              : ''
+          }
           <button type="submit" class="w-full py-3 rounded-2xl bg-blue-600 text-white font-extrabold text-xs">Simpan Perubahan</button>
         </form>
       `;
@@ -4023,159 +4366,159 @@
       e.preventDefault();
       const u = appState.users.find((x) => x.id === userId);
       if (!u) return;
-      u.name = document.getElementById('editUsrName').value.trim();
-      u.phone = document.getElementById('editUsrPhone').value.trim();
-      if (u.role === 'driver') {
-        u.plateNumber = (document.getElementById('editUsrPlate')?.value || '').trim().toUpperCase();
+      u.name = document.getElementById('edUsrName').value.trim();
+      u.phone = document.getElementById('edUsrPhone').value.trim();
+      u.pin = document.getElementById('edUsrPin').value.trim();
+      u.walletBalance = Number(document.getElementById('edUsrWallet').value);
+      if (u.role === 'driver' && document.getElementById('edUsrPlate')) {
+        u.plateNumber = document.getElementById('edUsrPlate').value.trim().toUpperCase();
       }
-      u.pin = document.getElementById('editUsrPin').value.trim();
-      u.walletBalance = Number(document.getElementById('editUsrBalance').value);
       await syncDocToCloud('users');
       closeModal('genericModal');
-      showToast('Data akun diperbarui.', 'success');
+      showToast('Akun diperbarui.', 'success');
+      renderApp(true);
+    }
+
+    async function toggleUserActiveStatus(userId) {
+      const u = appState.users.find((x) => x.id === userId);
+      if (!u) return;
+      u.active = u.active === false;
+      await syncDocToCloud('users');
+      renderApp(true);
+    }
+
+    async function deleteUserAccount(userId) {
+      const u = appState.users.find((x) => x.id === userId);
+      if (!u) return;
+      await releaseDeviceLockByKey(getLockKey(u.role, u.pin), true);
+      appState.users = appState.users.filter((x) => x.id !== userId);
+      appState.stores = appState.stores.filter((s) => s.ownerId !== userId);
+      await syncDocToCloud('users');
+      await syncDocToCloud('stores');
+      showToast('Akun dihapus.', 'info');
       renderApp(true);
     }
 
     function renderAdminOrdersStoresTab() {
       const st = paginationState.adminOrders;
-      const cats = ['ALL', ...new Set([...STORE_CATEGORIES, ...appState.stores.map((s) => s.category)])];
+      const { listHtml, pagHtml } = getAdminOrdersListAndPagHtml();
+
+      return `
+        <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-3">
+          <h3 class="font-extrabold text-slate-900 text-base">Pesanan & Toko (${appState.orders.length})</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input id="searchInput_adminOrders" type="text" value="${escapeHtml(st.search)}" oninput="window.handleSearchInput('adminOrders', this.value)" placeholder="Cari kode/customer..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            <select onchange="paginationState.adminOrders.status=this.value; paginationState.adminOrders.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+              <option value="ALL">Semua Status</option>
+              <option value="PENDING">PENDING</option>
+              <option value="ACCEPTED">ACCEPTED</option>
+              <option value="COMPLETED">COMPLETED</option>
+            </select>
+            <select onchange="paginationState.adminOrders.perPage=Number(this.value); paginationState.adminOrders.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+              ${[1, 3, 5, 10, 15, 20, 25].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
+            </select>
+          </div>
+          <div id="adminOrdersListSlot" class="space-y-2">${listHtml}</div>
+          <div id="adminOrdersPagSlot">${pagHtml}</div>
+        </div>
+      `;
+    }
+
+    function getAdminOrdersListAndPagHtml() {
+      const st = paginationState.adminOrders;
       const filtered = appState.orders.filter((o) => {
         const matchSt = st.status === 'ALL' || o.status === st.status;
-        const matchType = st.type === 'ALL' || o.type === st.type;
-        const matchCat = st.category === 'ALL' || (o.category && o.category === st.category);
+        const matchCat = st.category === 'ALL' || o.category === st.category;
         const q = st.search.toLowerCase();
-        return matchSt && matchType && matchCat && (!q || o.code.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q));
+        return matchSt && matchCat && (!q || o.code.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q));
       });
       const totalPages = Math.max(1, Math.ceil(filtered.length / st.perPage));
       if (st.page > totalPages) st.page = totalPages;
       const paged = filtered.slice((st.page - 1) * st.perPage, st.page * st.perPage);
-
-      return `
-        <div class="space-y-4">
-          <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-3">
-            <h3 class="font-extrabold text-slate-900 text-base">Pesanan (${appState.orders.length})</h3>
-            <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-2">
-              <input type="text" value="${escapeHtml(st.search)}" oninput="paginationState.adminOrders.search=this.value; paginationState.adminOrders.page=1; renderApp(true);" placeholder="Cari kode/customer..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-              <select onchange="paginationState.adminOrders.type=this.value; paginationState.adminOrders.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
-                <option value="ALL">Semua Jenis</option>
-                <option value="OJEK" ${st.type === 'OJEK' ? 'selected' : ''}>OJEK</option>
-                <option value="SHOP" ${st.type === 'SHOP' ? 'selected' : ''}>TOKO</option>
-              </select>
-              <select onchange="paginationState.adminOrders.status=this.value; paginationState.adminOrders.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
-                <option value="ALL">Semua Status</option>
-                <option value="PENDING">PENDING</option>
-                <option value="ACCEPTED">ACCEPTED</option>
-                <option value="PICKED_UP">PICKED_UP</option>
-                <option value="COMPLETED">COMPLETED</option>
-                <option value="CANCELLED">CANCELLED</option>
-              </select>
-              <select onchange="paginationState.adminOrders.category=this.value; paginationState.adminOrders.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
-                ${cats.map((c) => `<option value="${escapeHtml(c)}" ${st.category === c ? 'selected' : ''}>${c === 'ALL' ? 'Semua Kategori' : escapeHtml(c)}</option>`).join('')}
-              </select>
-              <select onchange="paginationState.adminOrders.perPage=Number(this.value); paginationState.adminOrders.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
-                ${[1, 3, 5, 10, 15, 20, 25, 50].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
-              </select>
-            </div>
-            <div class="space-y-2">
-              ${
-                paged.length === 0
-                  ? `<p class="text-xs text-slate-400 text-center py-4">Belum ada data pesanan.</p>`
-                  : paged
-                      .map(
-                        (o) => `
-                    <div class="p-3 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div>
-                        <span class="font-black text-blue-700">#${escapeHtml(o.code)}</span> • <b>${o.type}</b> • <span class="font-bold">${o.status}</span>
-                        <p class="text-slate-600 mt-0.5">Customer: <b>${escapeHtml(o.customerName)}</b> • Driver: <b>${escapeHtml(o.driverName || '-')}</b></p>
-                      </div>
-                      <div class="text-right">
-                        <p class="font-black">${formatRp(o.totalAmount)}</p>
-                        <p class="text-[11px] text-emerald-700 font-bold">App: ${formatRp(o.grossAppIncome || o.adminFee || 0)} (Sales: ${formatRp(o.salesCommission || 0)})</p>
-                      </div>
+      const listHtml =
+        paged.length === 0
+          ? `<p class="text-xs text-slate-400 text-center py-6">Belum ada pesanan.</p>`
+          : paged
+              .map(
+                (o) => `
+                  <div class="p-3 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span class="font-black text-blue-700">#${escapeHtml(o.code)}</span> • <b>${o.status}</b> (${o.payMethod})
+                      <p class="text-slate-600 mt-0.5">Customer: ${escapeHtml(o.customerName)} • Driver: ${escapeHtml(o.driverName || 'Belum')} • Total: <b>${formatRp(o.totalAmount)}</b></p>
                     </div>
-                  `
-                      )
-                      .join('')
-              }
-            </div>
-            ${renderPaginationControls('adminOrders', totalPages)}
-          </div>
-        </div>
-      `;
+                    <button type="button" onclick="window.openChatModal('${o.id}')" class="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 font-bold">Pantau Chat (${(o.chatMessages || []).length})</button>
+                  </div>
+                `
+              )
+              .join('');
+      return { listHtml, pagHtml: renderPaginationControls('adminOrders', totalPages) };
     }
 
     function renderAdminAcquisitionsTab() {
       const st = paginationState.adminAcq;
-      const filtered = appState.sales.filter((a) => {
-        const matchRole = st.role === 'ALL' || a.targetRole === st.role;
-        const q = st.search.toLowerCase();
-        return matchRole && (!q || a.targetName.toLowerCase().includes(q) || a.salesName.toLowerCase().includes(q));
-      });
-      const totalPages = Math.max(1, Math.ceil(filtered.length / st.perPage));
-      if (st.page > totalPages) st.page = totalPages;
-      const paged = filtered.slice((st.page - 1) * st.perPage, st.page * st.perPage);
+      const { listHtml, pagHtml } = getAdminAcqListAndPagHtml();
 
       return `
         <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-3">
-          <h3 class="font-extrabold text-slate-900 text-base">Akuisisi Sales Partnership</h3>
-          <div class="grid sm:grid-cols-3 gap-2">
-            <input type="text" value="${escapeHtml(st.search)}" oninput="paginationState.adminAcq.search=this.value; paginationState.adminAcq.page=1; renderApp(true);" placeholder="Cari sales / mitra..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-            <select onchange="paginationState.adminAcq.role=this.value; paginationState.adminAcq.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
-              <option value="ALL">Semua Peran</option>
-              <option value="driver">Driver</option>
-              <option value="merchant">Merchant</option>
-              <option value="customer">Customer</option>
-            </select>
+          <h3 class="font-extrabold text-slate-900 text-base">Akuisisi Sales (${appState.sales.length})</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input id="searchInput_adminAcq" type="text" value="${escapeHtml(st.search)}" oninput="window.handleSearchInput('adminAcq', this.value)" placeholder="Cari mitra / sales..." class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
             <select onchange="paginationState.adminAcq.perPage=Number(this.value); paginationState.adminAcq.page=1; renderApp(true);" class="px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
-              ${[1, 3, 5, 10, 15, 20, 25, 50].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
+              ${[1, 3, 5, 10, 15, 20, 25].map((n) => `<option value="${n}" ${st.perPage === n ? 'selected' : ''}>${n} / hal</option>`).join('')}
             </select>
           </div>
-          <div class="space-y-2">
-            ${
-              paged.length === 0
-                ? `<p class="text-xs text-slate-400 text-center py-6">Belum ada akuisisi Sales.</p>`
-                : paged
-                    .map(
-                      (a) => `
-                  <div class="p-3 rounded-2xl border border-slate-200 flex items-center justify-between text-xs">
-                    <div>
-                      <span class="font-extrabold">${escapeHtml(a.targetName)}</span> <span class="px-2 py-0.5 rounded bg-cyan-100 text-cyan-800 text-[10px] font-bold uppercase">${a.targetRole}</span>
-                      <p class="text-slate-500 mt-0.5">Oleh Sales: <b>${escapeHtml(a.salesName)}</b> • HP: ${escapeHtml(a.targetPhone)} • Komisi: <b>${formatRp(a.totalCommissionEarned || 0)}</b></p>
-                    </div>
-                    <button type="button" onclick="window.toggleAcquisitionVerify('${a.id}')" class="px-3 py-1.5 rounded-xl font-bold ${a.verified !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
-                      ${a.verified !== false ? 'Terverifikasi' : 'Verifikasi'}
-                    </button>
-                  </div>
-                `
-                    )
-                    .join('')
-            }
-          </div>
-          ${renderPaginationControls('adminAcq', totalPages)}
+          <div id="adminAcqListSlot" class="space-y-2">${listHtml}</div>
+          <div id="adminAcqPagSlot">${pagHtml}</div>
         </div>
       `;
     }
 
+    function getAdminAcqListAndPagHtml() {
+      const st = paginationState.adminAcq;
+      const filtered = appState.sales.filter((a) => {
+        const q = st.search.toLowerCase();
+        return !q || a.targetName.toLowerCase().includes(q) || a.salesName.toLowerCase().includes(q);
+      });
+      const totalPages = Math.max(1, Math.ceil(filtered.length / st.perPage));
+      if (st.page > totalPages) st.page = totalPages;
+      const paged = filtered.slice((st.page - 1) * st.perPage, st.page * st.perPage);
+      const listHtml =
+        paged.length === 0
+          ? `<p class="text-xs text-slate-400 text-center py-6">Belum ada data akuisisi.</p>`
+          : paged
+              .map(
+                (a) => `
+                  <div class="p-3 rounded-2xl border border-slate-200 flex items-center justify-between text-xs">
+                    <div>
+                      <span class="font-extrabold">${escapeHtml(a.targetName)}</span> (${a.targetRole})
+                      <p class="text-slate-500">Sales: <b>${escapeHtml(a.salesName)}</b> • HP: ${escapeHtml(a.targetPhone)} • Komisi: <b>${formatRp(a.totalCommissionEarned || 0)}</b></p>
+                    </div>
+                  </div>
+                `
+              )
+              .join('');
+      return { listHtml, pagHtml: renderPaginationControls('adminAcq', totalPages) };
+    }
+
     function renderAdminSettingsAndSyncTab() {
       const s = appState.config;
-      const subTab = activePortalTab.adminSettingsSubTab || 'tarif';
-      const activeFb = getActiveFirebaseConfig();
-      const sim5 = computeFareBreakdown(5);
+      const sub = activePortalTab.adminSettingsSubTab || 'tarif';
+      const subTabs = [
+        { id: 'tarif', label: '💰 Tarif & Komisi' },
+        { id: 'cs_rek', label: '📞 Call Center & Rekening' },
+        { id: 'popup_logo', label: '🖼️ Logo & Pop-up Depan' },
+        { id: 'pin_sync', label: '🔐 PIN & Sync HP/PC' }
+      ];
 
       return `
-        <div class="space-y-4">
-          <div class="bg-white rounded-3xl p-2 shadow-xl border border-white flex flex-wrap gap-1.5">
-            ${[
-              { id: 'tarif', label: 'Tarif & Komisi' },
-              { id: 'rekening', label: 'Rekening & CS' },
-              { id: 'logo', label: 'Logo & Pop-up' },
-              { id: 'sync', label: 'PIN & Sync HP/PC' }
-            ]
+        <div class="bg-white rounded-3xl p-4 sm:p-6 shadow-xl border border-white space-y-4">
+          <div class="flex flex-wrap gap-2 border-b border-slate-100 pb-3.5">
+            ${subTabs
               .map(
                 (t) => `
               <button type="button" onclick="window.setAdminSettingsSubTab('${t.id}')"
-                class="px-4 py-2 rounded-2xl text-xs font-extrabold transition ${
-                  subTab === t.id ? 'bg-indigo-600 text-white shadow' : 'text-slate-600 hover:bg-slate-100'
+                class="px-3.5 py-2 rounded-xl text-xs font-extrabold transition ${
+                  sub === t.id ? 'bg-indigo-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }">
                 ${t.label}
               </button>
@@ -4185,114 +4528,90 @@
           </div>
 
           ${
-            subTab === 'tarif'
+            sub === 'tarif'
               ? `
-            <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-4">
-              <div>
-                <h3 class="font-extrabold text-slate-900 text-base">Pengaturan Tarif Ojek & Persentase Komisi</h3>
-                <p class="text-xs text-slate-500 mt-0.5">Perubahan langsung diterapkan secara real-time untuk seluruh perhitungan jarak rute jalan OSRM lintas wilayah.</p>
+            <form onsubmit="window.saveTarifAndCommissionSettings(event)" class="space-y-4">
+              <h4 class="font-extrabold text-slate-900 text-sm">Pengaturan Tarif Dasar, Ongkir & Komisi Sales</h4>
+              <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label class="font-bold text-slate-600 block mb-1">Tarif Dasar (Rp)</label>
+                  <input id="cfgBaseFare" type="number" value="${s.baseFare}" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600 block mb-1">Tarif per KM (Rp)</label>
+                  <input id="cfgPerKmFare" type="number" value="${s.perKmFare}" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600 block mb-1">Tarif Minimum (Rp)</label>
+                  <input id="cfgMinFare" type="number" value="${s.minFare}" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600 block mb-1">Biaya Layanan App Customer (%)</label>
+                  <input id="cfgCustFee" type="number" step="0.5" value="${s.customerServiceFeePercent}" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600 block mb-1">Potongan Komisi App Driver (%)</label>
+                  <input id="cfgDrvFee" type="number" step="0.5" value="${s.driverAppFeePercent}" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600 block mb-1">Komisi App Merchant (%)</label>
+                  <input id="cfgMrcFee" type="number" step="0.5" value="${s.merchantAppFeePercent}" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold" />
+                </div>
+                <div class="sm:col-span-2 lg:col-span-3">
+                  <label class="font-bold text-slate-600 block mb-1">Komisi Sales dari Pendapatan Admin (%)</label>
+                  <input id="cfgSalesShare" type="number" step="1" min="0" max="100" value="${s.salesAppSharePercent || 20}" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold" />
+                </div>
               </div>
-              <form onsubmit="window.saveAdminTarifSettings(event)" class="space-y-4">
-                <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Tarif Dasar / Buka Pintu (Rp)</label>
-                    <input id="cfgBaseFare" type="number" min="0" step="500" value="${s.baseFare}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Tarif per Kilometer / KM (Rp)</label>
-                    <input id="cfgPerKm" type="number" min="0" step="500" value="${s.perKmFare}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Tarif Minimum Order (Rp)</label>
-                    <input id="cfgMinFare" type="number" min="0" step="500" value="${s.minFare}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Biaya Layanan Customer (%)</label>
-                    <input id="cfgCustFee" type="number" min="0" max="50" step="0.5" value="${s.customerServiceFeePercent ?? 5}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Potongan Komisi Driver (%)</label>
-                    <input id="cfgDrvFee" type="number" min="0" max="50" step="0.5" value="${s.driverAppFeePercent ?? 10}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Potongan Komisi Merchant (%)</label>
-                    <input id="cfgMrcFee" type="number" min="0" max="50" step="0.5" value="${s.merchantAppFeePercent ?? 10}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Komisi Sales dari Pendapatan Admin (%)</label>
-                    <input id="cfgSalesPct" type="number" min="0" max="80" step="1" value="${s.salesAppSharePercent ?? 20}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" />
-                  </div>
-                </div>
-
-                <div class="bg-blue-50/80 border border-blue-200 rounded-2xl p-3.5 text-xs text-blue-950 space-y-1">
-                  <p class="font-extrabold">Simulasi Jarak 5 KM:</p>
-                  <p class="text-slate-700">
-                    Ongkir ${formatRp(sim5.ongkir)} + Layanan App ${formatRp(sim5.customerServiceFee)} = <b>Total Bayar ${formatRp(sim5.fare)}</b>.
-                    Driver menerima bersih <b>${formatRp(sim5.driverEarning)}</b>.
-                    Pendapatan Kotor App <b>${formatRp(sim5.grossAppIncome)}</b> (Max Komisi Sales jika Mitra Binaan: <b>${formatRp(sim5.maxSalesCommPool)}</b>, Bersih Admin: <b>${formatRp(sim5.adminFee)}</b>).
-                  </p>
-                </div>
-
-                <button type="submit" class="px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-lg transition">
-                  Simpan & Terapkan Tarif Baru
-                </button>
-              </form>
-            </div>
+              <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow">
+                Simpan Tarif & Komisi ke Cloud
+              </button>
+            </form>
           `
               : ''
           }
 
           ${
-            subTab === 'rekening'
+            sub === 'cs_rek'
               ? `
             <div class="grid md:grid-cols-2 gap-4">
-              <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-3">
-                <h3 class="font-extrabold text-slate-900 text-sm">Rekening Top-Up Customer</h3>
-                <form onsubmit="window.addPaymentAccount(event)" class="space-y-2">
-                  <input id="newAccBank" type="text" required placeholder="Bank / E-Wallet (BCA / DANA)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-                  <input id="newAccNum" type="text" required placeholder="Nomor Rekening / HP" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-                  <input id="newAccHolder" type="text" required placeholder="Atas Nama" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-                  <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold text-xs">+ Tambah Rekening</button>
-                </form>
-                <div class="space-y-2">
-                  ${(s.paymentAccounts || [])
-                    .map(
-                      (a) => `
-                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
-                      <div><b>${escapeHtml(a.bank)}</b> • ${escapeHtml(a.number)}<p class="text-slate-500">${escapeHtml(a.holder)}</p></div>
-                      <div class="flex gap-1">
-                        <button type="button" onclick="window.openEditAccountModal('${a.id}')" class="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-700 font-bold">Edit</button>
-                        <button type="button" onclick="window.deletePaymentAccount('${a.id}')" class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 font-bold">Hapus</button>
-                      </div>
-                    </div>
-                  `
-                    )
-                    .join('')}
+              <div class="border border-slate-200 rounded-2xl p-4 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="font-extrabold text-slate-900 text-sm">Call Center Aktif</h4>
+                  <button type="button" onclick="window.openAddCallCenterModal()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Tambah</button>
                 </div>
+                ${(s.callCenters || [])
+                  .map(
+                    (c) => `
+                  <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                    <div>
+                      <p class="font-bold">${escapeHtml(c.label)}</p>
+                      <p class="text-slate-600">${escapeHtml(c.phone)}</p>
+                    </div>
+                    <button type="button" onclick="window.deleteCallCenter('${c.id}')" class="text-rose-600 font-bold">Hapus</button>
+                  </div>
+                `
+                  )
+                  .join('')}
               </div>
 
-              <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-3">
-                <h3 class="font-extrabold text-slate-900 text-sm">Nomor Call Center Aktif</h3>
-                <form onsubmit="window.addCallCenter(event)" class="space-y-2">
-                  <input id="newCsLabel" type="text" required placeholder="Label (Contoh: Call Center 24 Jam)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-                  <input id="newCsPhone" type="text" required placeholder="Nomor HP / WA" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-                  <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs">+ Tambah Call Center</button>
-                </form>
-                <div class="space-y-2">
-                  ${(s.callCenters || [])
-                    .map(
-                      (c) => `
-                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
-                      <div><b>${escapeHtml(c.label)}</b><p class="text-emerald-700 font-bold">${escapeHtml(c.phone)}</p></div>
-                      <div class="flex gap-1">
-                        <button type="button" onclick="window.openEditCsModal('${c.id}')" class="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-700 font-bold">Edit</button>
-                        <button type="button" onclick="window.deleteCallCenter('${c.id}')" class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 font-bold">Hapus</button>
-                      </div>
-                    </div>
-                  `
-                    )
-                    .join('')}
+              <div class="border border-slate-200 rounded-2xl p-4 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="font-extrabold text-slate-900 text-sm">Rekening Top-Up</h4>
+                  <button type="button" onclick="window.openAddPaymentAccountModal()" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold">+ Tambah</button>
                 </div>
+                ${(s.paymentAccounts || [])
+                  .map(
+                    (a) => `
+                  <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                    <div>
+                      <p class="font-bold">${escapeHtml(a.bank)} — ${escapeHtml(a.number)}</p>
+                      <p class="text-slate-600">a.n ${escapeHtml(a.holder)}</p>
+                    </div>
+                    <button type="button" onclick="window.deletePaymentAccount('${a.id}')" class="text-rose-600 font-bold">Hapus</button>
+                  </div>
+                `
+                  )
+                  .join('')}
               </div>
             </div>
           `
@@ -4300,37 +4619,27 @@
           }
 
           ${
-            subTab === 'logo'
+            sub === 'popup_logo'
               ? `
             <div class="space-y-4">
-              <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-3">
-                <h3 class="font-extrabold text-slate-900 text-sm">Logo Aplikasi Ojekin Warga 46</h3>
-                <p class="text-xs text-slate-500">Upload file gambar (PNG / JPG / WebP / SVG). Logo otomatis tersinkron ke header atas, halaman depan, dan favicon browser.</p>
-                <div class="flex flex-wrap items-center gap-4">
-                  <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-950 flex items-center justify-center text-white overflow-hidden shadow shrink-0">
-                    ${
-                      s.logoDataUrl
-                        ? `<img src="${s.logoDataUrl}" alt="Logo Preview" class="w-full h-full object-cover" onerror="this.style.display='none'" />`
-                        : `<span class="font-black text-amber-300 text-lg">46</span>`
-                    }
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <h4 class="font-extrabold text-slate-900 text-sm">Logo Resmi Aplikasi (Header & Banner Depan)</h4>
+                <div class="flex flex-wrap items-center gap-3">
+                  <div class="w-16 h-16 rounded-2xl bg-indigo-950 text-amber-400 font-black flex items-center justify-center overflow-hidden border-2 border-amber-400">
+                    ${s.logoDataUrl ? `<img src="${s.logoDataUrl}" alt="Logo" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='OW46'" />` : 'OW46'}
                   </div>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <label class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs cursor-pointer shadow">
-                      Upload Logo Baru
-                      <input type="file" accept="image/*" onchange="window.uploadAdminLogo(event)" class="hidden" />
-                    </label>
-                    <button type="button" onclick="window.resetAdminLogo()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">
-                      Reset Default
-                    </button>
+                  <div class="space-y-1.5 flex-1 min-w-[200px]">
+                    <input id="cfgLogoFileInput" type="file" accept="image/*" onchange="window.handleUploadAppLogo(event)" class="text-xs w-full" />
+                    <button type="button" onclick="window.resetAppLogoToDefault()" class="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold">Reset ke Emblem SVG Resmi</button>
                   </div>
                 </div>
               </div>
 
-              <form onsubmit="window.saveFrontPopupSettings(event)" class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-3">
-                <h3 class="font-extrabold text-slate-900 text-sm">Pop-up Pengumuman Halaman Depan</h3>
-                <input id="popupTitleInput" type="text" required value="${escapeHtml(s.frontPopupTitle)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
-                <textarea id="popupBodyInput" rows="3" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs">${escapeHtml(s.frontPopupBody)}</textarea>
-                <button type="submit" class="px-4 py-2.5 rounded-xl bg-blue-600 text-white font-extrabold text-xs">Simpan Pop-up</button>
+              <form onsubmit="window.saveFrontPopupSettings(event)" class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <h4 class="font-extrabold text-slate-900 text-sm">Teks Pop-up Sambutan & Info (Tombol Info Header)</h4>
+                <input id="cfgPopupTitle" type="text" value="${escapeHtml(s.frontPopupTitle)}" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+                <textarea id="cfgPopupBody" rows="3" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs">${escapeHtml(s.frontPopupBody)}</textarea>
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-extrabold text-xs">Simpan Teks Info</button>
               </form>
             </div>
           `
@@ -4338,30 +4647,47 @@
           }
 
           ${
-            subTab === 'sync'
+            sub === 'pin_sync'
               ? `
-            <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-xl border border-white space-y-4 text-xs">
-              <div>
-                <h3 class="font-extrabold text-slate-900 text-sm">Sinkronisasi Cloud Lintas Perangkat (HP & PC)</h3>
-                <p class="text-slate-500 mt-0.5">Terhubung otomatis ke Firebase Project <b>${escapeHtml(activeFb.projectId)}</b> • Koleksi <b>${FIRESTORE_COLLECTION}</b>.</p>
-              </div>
-              <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="space-y-4">
+              <form onsubmit="window.handleChangeAdminPin(event)" class="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-3">
                 <div>
-                  <p class="font-bold text-emerald-900">Status Koneksi: ${isCloudConnected ? 'Aktif Real-Time' : 'Cache Lokal'}</p>
-                  <p class="text-[11px] text-emerald-700">ID Perangkat Ini: <span class="font-mono font-bold">${CURRENT_DEVICE_ID}</span></p>
+                  <h4 class="font-extrabold text-indigo-950 text-sm">Rotasi PIN Default Master Admin</h4>
+                  <p class="text-[11px] text-indigo-800 mt-0.5">
+                    Masukkan <b>PIN Utama</b> untuk mengotorisasi perubahan dan mengganti PIN masuk Master Admin saat ini. Tersinkron ke Cloud & semua perangkat.
+                  </p>
                 </div>
-                <div class="flex gap-2">
-                  <button type="button" onclick="window.testCloudSyncNow()" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">Sinkronkan Sekarang</button>
-                  <button type="button" onclick="window.clearAllDeviceLocks()" class="px-3.5 py-2 rounded-xl bg-amber-500 text-slate-950 font-extrabold">Reset Semua Lock</button>
+                <div class="grid sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label class="block text-[11px] font-bold text-indigo-950 mb-1">PIN Utama Otorisasi (6 Digit)</label>
+                    <input id="rootAuthPinInput" type="password" inputmode="numeric" maxlength="6" pattern="\\d{6}" required placeholder="••••••"
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-black tracking-widest" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold text-indigo-950 mb-1">PIN Master Admin Baru (6 Digit)</label>
+                    <input id="newAdminPinInput" type="text" inputmode="numeric" maxlength="6" pattern="\\d{6}" required placeholder="6 angka baru"
+                      class="w-full px-3.5 py-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-black tracking-widest" />
+                  </div>
+                </div>
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-950 hover:bg-indigo-900 text-white font-extrabold text-xs shadow">
+                  Verifikasi PIN Utama & Rotasi PIN Admin
+                </button>
+              </form>
+
+              <div class="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                <h4 class="font-extrabold text-emerald-950 text-sm">Sinkronisasi Otomatis HP & PC</h4>
+                <p class="text-xs text-emerald-800 leading-relaxed">
+                  Konfigurasi Firebase Cloud telah ditanam permanen (Project ID: <b>${escapeHtml(getActiveFirebaseConfig().projectId)}</b> • Koleksi: <b>${FIRESTORE_COLLECTION}</b>). Buka aplikasi ini dari HP maupun PC manapun — seluruh akun, foto toko/menu, pesanan, chat, dan saldo otomatis tersinkron tanpa perlu tempel link manual.
+                </p>
+                <div class="flex flex-wrap gap-2 pt-1">
+                  <button type="button" onclick="window.testCloudSyncNow()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow">
+                    🔄 Sinkronisasi Ulang Sekarang
+                  </button>
+                  <button type="button" onclick="window.copyShareableUrl()" class="px-4 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-800 font-extrabold text-xs">
+                    📋 Salin Tautan Aplikasi
+                  </button>
                 </div>
               </div>
-              <form onsubmit="window.addNewMasterAdminPin(event)" class="space-y-2 border-t pt-3">
-                <label class="block font-bold text-slate-700">Tambah PIN Cadangan Master Admin (6 Digit)</label>
-                <div class="flex gap-2">
-                  <input id="newAdminPinInput" type="text" pattern="\\d{6}" maxlength="6" required placeholder="PIN 6 Digit baru" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 font-bold" />
-                  <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white font-extrabold">Tambah PIN</button>
-                </div>
-              </form>
             </div>
           `
               : ''
@@ -4370,159 +4696,112 @@
       `;
     }
 
-    async function saveAdminTarifSettings(e) {
+    async function saveTarifAndCommissionSettings(e) {
       e.preventDefault();
       appState.config.baseFare = Number(document.getElementById('cfgBaseFare').value);
-      appState.config.perKmFare = Number(document.getElementById('cfgPerKm').value);
+      appState.config.perKmFare = Number(document.getElementById('cfgPerKmFare').value);
       appState.config.minFare = Number(document.getElementById('cfgMinFare').value);
       appState.config.customerServiceFeePercent = Number(document.getElementById('cfgCustFee').value);
       appState.config.driverAppFeePercent = Number(document.getElementById('cfgDrvFee').value);
       appState.config.merchantAppFeePercent = Number(document.getElementById('cfgMrcFee').value);
-      appState.config.salesAppSharePercent = Number(document.getElementById('cfgSalesPct').value);
+      appState.config.salesAppSharePercent = Number(document.getElementById('cfgSalesShare').value);
       await syncDocToCloud('config');
-      showToast('Tarif & persentase komisi berhasil diterapkan!', 'success');
+      showToast('Tarif & komisi berhasil disimpan ke Cloud!', 'success');
       renderApp(true);
     }
 
-    async function approveWalletRequest(logId) {
-      const log = appState.finance.find((w) => w.id === logId);
-      if (!log || log.status !== 'PENDING') return;
-      log.status = 'APPROVED';
-      if (log.type === 'TOPUP') {
-        const usr = appState.users.find((u) => u.id === log.userId);
-        if (usr) {
-          usr.walletBalance = (usr.walletBalance || 0) + log.amount;
-          await syncDocToCloud('users');
-        }
-      }
-      await syncDocToCloud('finance');
-      showToast('Pengajuan disetujui.', 'success');
+    async function handleUploadAppLogo(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      appState.config.logoDataUrl = await readFileAsCompressedDataUrl(file, 360, 0.8);
+      await syncDocToCloud('config');
+      updateHeaderLogo();
+      showToast('Logo aplikasi diperbarui & tersinkron!', 'success');
       renderApp(true);
     }
 
-    async function rejectWalletRequest(logId) {
-      const log = appState.finance.find((w) => w.id === logId);
-      if (!log || log.status !== 'PENDING') return;
-      log.status = 'REJECTED';
-      if (log.type === 'WITHDRAW_CUSTOMER') {
-        const usr = appState.users.find((u) => u.id === log.userId);
-        if (usr) {
-          usr.walletBalance = (usr.walletBalance || 0) + log.amount;
-          await syncDocToCloud('users');
-        }
-      }
-      await syncDocToCloud('finance');
-      showToast('Pengajuan ditolak & saldo dikembalikan.', 'info');
+    async function resetAppLogoToDefault() {
+      appState.config.logoDataUrl = '';
+      await syncDocToCloud('config');
+      updateHeaderLogo();
+      showToast('Logo dikembalikan ke Emblem SVG Resmi.', 'info');
       renderApp(true);
     }
 
-    async function toggleUserActiveStatus(userId) {
-      const u = appState.users.find((x) => x.id === userId);
-      if (!u) return;
-      u.active = u.active === false ? true : false;
-      await syncDocToCloud('users');
-      renderApp(true);
-    }
-
-    async function deleteUserAccount(userId) {
-      appState.users = appState.users.filter((u) => u.id !== userId);
-      await syncDocToCloud('users');
-      showToast('Akun dihapus.', 'info');
-      renderApp(true);
-    }
-
-    async function toggleAcquisitionVerify(acqId) {
-      const a = appState.sales.find((x) => x.id === acqId);
-      if (!a) return;
-      a.verified = a.verified === false ? true : false;
-      await syncDocToCloud('sales');
-      renderApp(true);
-    }
-
-    async function addPaymentAccount(e) {
+    async function saveFrontPopupSettings(e) {
       e.preventDefault();
-      appState.config.paymentAccounts.push({
-        id: 'acc_' + Date.now(),
-        bank: document.getElementById('newAccBank').value.trim(),
-        number: document.getElementById('newAccNum').value.trim(),
-        holder: document.getElementById('newAccHolder').value.trim(),
-        active: true
-      });
+      appState.config.frontPopupTitle = document.getElementById('cfgPopupTitle').value.trim();
+      appState.config.frontPopupBody = document.getElementById('cfgPopupBody').value.trim();
       await syncDocToCloud('config');
-      showToast('Rekening ditambahkan.', 'success');
+      showToast('Teks info diperbarui!', 'success');
       renderApp(true);
     }
 
-    function openEditAccountModal(accId) {
-      const acc = (appState.config.paymentAccounts || []).find((a) => a.id === accId);
-      if (!acc) return;
-      document.getElementById('genericModalTitle').textContent = 'Edit Rekening Top-Up';
+    async function handleChangeAdminPin(e) {
+      e.preventDefault();
+      const rootPin = (document.getElementById('rootAuthPinInput')?.value || '').trim();
+      const newPin = (document.getElementById('newAdminPinInput')?.value || '').trim();
+
+      if (rootPin !== MASTER_ADMIN_ROOT_PIN) {
+        showToast('PIN Utama otorisasi salah! Rotasi PIN Master Admin ditolak.', 'error');
+        return;
+      }
+      if (!/^\d{6}$/.test(newPin)) {
+        showToast('PIN Master Admin baru harus tepat 6 digit angka.', 'error');
+        return;
+      }
+      if (newPin === MASTER_ADMIN_ROOT_PIN) {
+        showToast('PIN Master Admin baru tidak boleh sama dengan PIN Utama.', 'error');
+        return;
+      }
+      if (appState.users.some((u) => u.pin === newPin)) {
+        showToast('PIN tersebut sudah dipakai oleh akun mitra/customer.', 'error');
+        return;
+      }
+
+      appState.config.activeAdminPin = newPin;
+      appState.config.adminPins = [newPin];
+      if (currentSession && currentSession.role === 'admin') {
+        currentSession.pin = newPin;
+      }
+      await syncDocToCloud('config');
+      showToast('PIN Master Admin berhasil dirotasi & disinkronkan ke Cloud!', 'success');
+      renderApp(true);
+    }
+
+    async function testCloudSyncNow() {
+      if (!db || !isCloudConnected) {
+        showToast('Sedang berjalan di mode penyimpanan lokal.', 'info');
+        return;
+      }
+      for (const k of DOC_KEYS) {
+        await syncDocToCloud(k);
+      }
+      showToast('Sinkronisasi HP & PC berhasil diperbarui!', 'success');
+    }
+
+    function openAddCallCenterModal() {
+      document.getElementById('genericModalTitle').textContent = 'Tambah Call Center';
       document.getElementById('genericModalBody').innerHTML = `
-        <form onsubmit="window.saveEditedAccount(event, '${accId}')" class="space-y-3">
-          <input id="edAccBank" type="text" required value="${escapeHtml(acc.bank)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
-          <input id="edAccNum" type="text" required value="${escapeHtml(acc.number)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
-          <input id="edAccHolder" type="text" required value="${escapeHtml(acc.holder)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
-          <button type="submit" class="w-full py-3 rounded-2xl bg-blue-600 text-white font-extrabold text-xs">Simpan Rekening</button>
+        <form onsubmit="window.saveNewCallCenter(event)" class="space-y-3">
+          <input id="csLabelInp" type="text" required placeholder="Label Call Center" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+          <input id="csPhoneInp" type="text" required placeholder="Nomor WhatsApp/Telp" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-extrabold text-xs">Simpan</button>
         </form>
       `;
       openModal('genericModal');
     }
 
-    async function saveEditedAccount(e, accId) {
-      e.preventDefault();
-      const acc = (appState.config.paymentAccounts || []).find((a) => a.id === accId);
-      if (!acc) return;
-      acc.bank = document.getElementById('edAccBank').value.trim();
-      acc.number = document.getElementById('edAccNum').value.trim();
-      acc.holder = document.getElementById('edAccHolder').value.trim();
-      await syncDocToCloud('config');
-      closeModal('genericModal');
-      showToast('Rekening diperbarui.', 'success');
-      renderApp(true);
-    }
-
-    async function deletePaymentAccount(id) {
-      appState.config.paymentAccounts = appState.config.paymentAccounts.filter((a) => a.id !== id);
-      await syncDocToCloud('config');
-      renderApp(true);
-    }
-
-    async function addCallCenter(e) {
+    async function saveNewCallCenter(e) {
       e.preventDefault();
       appState.config.callCenters.push({
         id: 'cs_' + Date.now(),
-        label: document.getElementById('newCsLabel').value.trim(),
-        phone: document.getElementById('newCsPhone').value.trim(),
+        label: document.getElementById('csLabelInp').value.trim(),
+        phone: document.getElementById('csPhoneInp').value.trim(),
         active: true
       });
       await syncDocToCloud('config');
-      showToast('Call Center ditambahkan.', 'success');
-      renderApp(true);
-    }
-
-    function openEditCsModal(csId) {
-      const cs = (appState.config.callCenters || []).find((c) => c.id === csId);
-      if (!cs) return;
-      document.getElementById('genericModalTitle').textContent = 'Edit Call Center';
-      document.getElementById('genericModalBody').innerHTML = `
-        <form onsubmit="window.saveEditedCs(event, '${csId}')" class="space-y-3">
-          <input id="edCsLabel" type="text" required value="${escapeHtml(cs.label)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
-          <input id="edCsPhone" type="text" required value="${escapeHtml(cs.phone)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
-          <button type="submit" class="w-full py-3 rounded-2xl bg-emerald-600 text-white font-extrabold text-xs">Simpan Call Center</button>
-        </form>
-      `;
-      openModal('genericModal');
-    }
-
-    async function saveEditedCs(e, csId) {
-      e.preventDefault();
-      const cs = (appState.config.callCenters || []).find((c) => c.id === csId);
-      if (!cs) return;
-      cs.label = document.getElementById('edCsLabel').value.trim();
-      cs.phone = document.getElementById('edCsPhone').value.trim();
-      await syncDocToCloud('config');
       closeModal('genericModal');
-      showToast('Call Center diperbarui.', 'success');
       renderApp(true);
     }
 
@@ -4532,74 +4811,41 @@
       renderApp(true);
     }
 
-    async function uploadAdminLogo(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-      appState.config.logoDataUrl = await readFileAsCompressedDataUrl(file, 360, 0.85);
-      updateHeaderLogo();
-      await syncDocToCloud('config');
-      showToast('Logo berhasil diperbarui!', 'success');
-      renderApp(true);
+    function openAddPaymentAccountModal() {
+      document.getElementById('genericModalTitle').textContent = 'Tambah Rekening Top-Up';
+      document.getElementById('genericModalBody').innerHTML = `
+        <form onsubmit="window.saveNewPaymentAccount(event)" class="space-y-3">
+          <input id="accBankInp" type="text" required placeholder="Bank / E-Wallet" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+          <input id="accNumInp" type="text" required placeholder="Nomor Rekening / HP" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+          <input id="accHolderInp" type="text" required placeholder="Atas Nama" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs" />
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-blue-600 text-white font-extrabold text-xs">Simpan</button>
+        </form>
+      `;
+      openModal('genericModal');
     }
 
-    async function resetAdminLogo() {
-      appState.config.logoDataUrl = '';
-      updateHeaderLogo();
-      await syncDocToCloud('config');
-      showToast('Logo dikembalikan ke default.', 'info');
-      renderApp(true);
-    }
-
-    async function saveFrontPopupSettings(e) {
+    async function saveNewPaymentAccount(e) {
       e.preventDefault();
-      appState.config.frontPopupTitle = document.getElementById('popupTitleInput').value.trim();
-      appState.config.frontPopupBody = document.getElementById('popupBodyInput').value.trim();
+      appState.config.paymentAccounts.push({
+        id: 'acc_' + Date.now(),
+        bank: document.getElementById('accBankInp').value.trim(),
+        number: document.getElementById('accNumInp').value.trim(),
+        holder: document.getElementById('accHolderInp').value.trim(),
+        active: true
+      });
       await syncDocToCloud('config');
-      showToast('Pop-up halaman depan diperbarui.', 'success');
-    }
-
-    async function addNewMasterAdminPin(e) {
-      e.preventDefault();
-      const p = document.getElementById('newAdminPinInput').value.trim();
-      if (!/^\d{6}$/.test(p)) return;
-      appState.config.adminPins = Array.from(new Set([...(appState.config.adminPins || []), p]));
-      await syncDocToCloud('config');
-      showToast('PIN Admin baru ditambahkan.', 'success');
+      closeModal('genericModal');
       renderApp(true);
     }
 
-    async function clearAllDeviceLocks() {
-      appState.locks = {};
-      await syncDocToCloud('locks');
-      showToast('Semua kunci sesi perangkat berhasil direset.', 'success');
+    async function deletePaymentAccount(id) {
+      appState.config.paymentAccounts = appState.config.paymentAccounts.filter((a) => a.id !== id);
+      await syncDocToCloud('config');
       renderApp(true);
-    }
-
-    async function testCloudSyncNow() {
-      if (!db || !isCloudConnected) {
-        showToast('Mode lokal aktif.', 'info');
-        return;
-      }
-      try {
-        for (const docKey of DOC_KEYS) {
-          const snap = await db.collection(FIRESTORE_COLLECTION).doc(docKey).get();
-          if (snap.exists) {
-            applyCloudSnapshotData(docKey, snap.data());
-          } else {
-            await syncDocToCloud(docKey);
-          }
-        }
-        updateCloudBadge(true, 'Cloud Tersinkron');
-        updateHeaderLogo();
-        showToast('Sinkronisasi Firebase berhasil!', 'success');
-        renderApp(true);
-      } catch (_) {
-        updateCloudBadge(false, 'Cache Lokal');
-      }
     }
 
     /*************************************************************************
-     * 14. EXPORT EXCEL (.XLSX) MULTI-SHEET
+     * 14. EKSPOR LAPORAN EXCEL (.XLSX)
      *************************************************************************/
     function exportAllDataToExcel() {
       if (typeof XLSX === 'undefined') {
@@ -4607,89 +4853,88 @@
         return;
       }
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(
-        wb,
-        XLSX.utils.json_to_sheet(
-          appState.orders.map((o) => ({
-            Kode: o.code,
-            Jenis: o.type,
-            Kategori: o.category || '-',
-            Status: o.status,
-            Customer: o.customerName,
-            Driver: o.driverName || '-',
-            Plat_Driver: o.driverPlate || '-',
-            Bayar: o.payMethod,
-            Total: o.totalAmount,
-            Bersih_Driver: o.driverEarning || 0,
-            Pendapatan_App: o.grossAppIncome || o.adminFee || 0,
-            Komisi_Sales: o.salesCommission || 0,
-            Bersih_Admin: o.adminFee || 0,
-            Waktu: o.createdAt
-          }))
-        ),
-        'Pesanan'
-      );
-      XLSX.utils.book_append_sheet(
-        wb,
-        XLSX.utils.json_to_sheet(
-          appState.users.map((u) => ({
-            Peran: u.role,
-            Nama: u.name,
-            HP: u.phone,
-            Plat_Motor: u.plateNumber || '-',
-            PIN: u.pin,
-            Saldo: u.walletBalance || 0,
-            Hutang_Komisi_Tunai: u.cashCommissionOwed || 0,
-            Status: u.active !== false ? 'Aktif' : 'Nonaktif'
-          }))
-        ),
-        'Akun_Mitra'
-      );
-      XLSX.utils.book_append_sheet(
-        wb,
-        XLSX.utils.json_to_sheet(
-          appState.finance.map((w) => ({
-            Jenis: w.typeLabel,
-            Nama: w.userName,
-            Nominal: w.amount,
-            Referensi: w.refNumber || '-',
-            Status: w.status,
-            Keterangan: w.note || '',
-            Waktu: w.createdAt
-          }))
-        ),
-        'Keuangan'
-      );
-      XLSX.utils.book_append_sheet(
-        wb,
-        XLSX.utils.json_to_sheet(
-          appState.sales.map((a) => ({
-            Sales: a.salesName,
-            Peran_Mitra: a.targetRole,
-            Nama_Mitra: a.targetName,
-            HP_Mitra: a.targetPhone,
-            Komisi_Terkumpul: a.totalCommissionEarned || 0,
-            Terverifikasi: a.verified !== false ? 'Ya' : 'Belum'
-          }))
-        ),
-        'Akuisisi_Sales'
-      );
-      XLSX.writeFile(wb, `Ojekin_Warga_46_${new Date().toISOString().slice(0, 10)}.xlsx`);
-      showToast('File Excel (.xlsx) berhasil diunduh.', 'success');
+      const s = appState.config;
+
+      const summaryRows = [
+        { Parameter: 'Total Order Selesai', Nilai: appState.orders.filter((o) => o.status === 'COMPLETED').length },
+        { Parameter: 'Tarif Dasar (Rp)', Nilai: s.baseFare },
+        { Parameter: 'Tarif Per KM (Rp)', Nilai: s.perKmFare },
+        { Parameter: 'Komisi Sales dari Pendapatan Admin (%)', Nilai: s.salesAppSharePercent || 20 },
+        { Parameter: 'Total Pendapatan Kotor App (Rp)', Nilai: appState.orders.filter((o) => o.status === 'COMPLETED').reduce((a, b) => a + (b.grossAppIncome || 0), 0) },
+        { Parameter: 'Total Komisi Sales (Rp)', Nilai: appState.orders.filter((o) => o.status === 'COMPLETED').reduce((a, b) => a + (b.salesCommission || 0), 0) },
+        { Parameter: 'Total Bersih Master Admin (Rp)', Nilai: appState.orders.filter((o) => o.status === 'COMPLETED').reduce((a, b) => a + (b.adminFee || 0), 0) }
+      ];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Ringkasan');
+
+      const orderRows = appState.orders.map((o) => ({
+        Kode: o.code,
+        Jenis: o.type,
+        Kategori: o.category,
+        Status: o.status,
+        Customer: o.customerName,
+        Driver: o.driverName || '-',
+        Plat_Driver: o.driverPlate || '-',
+        Total_Bayar: o.totalAmount,
+        Bersih_Driver: o.driverEarning || 0,
+        Pendapatan_Kotor_App: o.grossAppIncome || 0,
+        Komisi_Sales: o.salesCommission || 0,
+        Bersih_Admin: o.adminFee || 0,
+        Metode_Bayar: o.payMethod,
+        Waktu: o.createdAt
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(orderRows.length ? orderRows : [{ Info: 'Belum ada pesanan' }]), 'Pesanan');
+
+      const userRows = appState.users.map((u) => ({
+        Peran: u.role,
+        Nama: u.name,
+        HP: u.phone,
+        PIN: u.pin,
+        Plat_Motor: u.plateNumber || '-',
+        Rekening_GoPay: u.payoutAccount || '-',
+        Saldo: u.walletBalance || 0,
+        Tagihan_Komisi_Tunai: u.cashCommissionOwed || 0,
+        Status_Operasional: u.isOnline !== false ? 'Aktif' : 'Non-Aktif'
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(userRows.length ? userRows : [{ Info: 'Belum ada akun' }]), 'Akun_Mitra');
+
+      const finRows = appState.finance.map((w) => ({
+        Jenis: w.typeLabel,
+        Peran: w.role,
+        Nama: w.userName,
+        Nominal: w.amount,
+        Status: w.status,
+        No_Referensi: w.refNumber || '-',
+        Catatan: w.note || '-',
+        Waktu: w.createdAt
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(finRows.length ? finRows : [{ Info: 'Belum ada log keuangan' }]), 'Keuangan_Pencairan');
+
+      const acqRows = appState.sales.map((a) => ({
+        Sales: a.salesName,
+        Target: a.targetName,
+        Peran_Target: a.targetRole,
+        HP: a.targetPhone,
+        PIN: a.targetPin,
+        Total_Komisi_Diterima: a.totalCommissionEarned || 0,
+        Waktu: a.createdAt
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(acqRows.length ? acqRows : [{ Info: 'Belum ada akuisisi' }]), 'Akuisisi_Sales');
+
+      XLSX.writeFile(wb, `Laporan_Ojekin_Warga_46_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      showToast('Laporan Excel (.xlsx) berhasil diunduh!', 'success');
     }
 
     /*************************************************************************
-     * 15. CHAT REAL-TIME & MODAL UTILITAS
+     * 15. CHAT REAL-TIME, MODALS & UTILITAS
      *************************************************************************/
     function openChatModal(orderId) {
       const ord = appState.orders.find((o) => o.id === orderId);
       if (!ord) return;
       activeChatOrderId = orderId;
       document.getElementById('chatModalTitle').textContent = `Chat Pesanan #${ord.code}`;
-      document.getElementById('chatModalSubtitle').textContent = `${ord.customerName} • ${ord.driverName || 'Menunggu Driver'}`;
+      document.getElementById('chatModalSubtitle').textContent = `${ord.customerName} • Driver: ${ord.driverName || 'Menunggu'}`;
       renderChatMessages(orderId);
       openModal('chatModal');
-      setTimeout(() => { const inp = document.getElementById('chatInputText'); if (inp) inp.focus(); }, 80);
     }
 
     function closeChatModal() {
@@ -4702,25 +4947,24 @@
       const box = document.getElementById('chatMessagesBox');
       if (!ord || !box) return;
       const msgs = ord.chatMessages || [];
-      if (msgs.length === 0) {
-        box.innerHTML = `<div class="h-full flex items-center justify-center text-xs text-slate-400 text-center p-6">Belum ada percakapan.</div>`;
-        return;
-      }
-      box.innerHTML = msgs
-        .map((m) => {
-          const isMe = currentSession && m.senderId === currentSession.userId;
-          return `
-            <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'}">
-              <span class="text-[10px] font-bold text-slate-400 mb-0.5 px-1">${escapeHtml(m.senderName)} (${escapeHtml(m.senderRoleLabel)}) • ${formatTime(m.ts)}</span>
-              <div class="max-w-[82%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed shadow-sm ${
-                isMe ? 'bg-blue-600 text-white rounded-br-sm' : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
-              }">
-                ${escapeHtml(m.text)}
-              </div>
-            </div>
-          `;
-        })
-        .join('');
+      box.innerHTML =
+        msgs.length === 0
+          ? `<div class="text-center text-xs text-slate-400 py-10">Belum ada pesan. Mulai koordinasi penjemputan di sini.</div>`
+          : msgs
+              .map((m) => {
+                const isMine = currentSession && m.senderId === currentSession.userId;
+                return `
+                  <div class="flex flex-col ${isMine ? 'items-end' : 'items-start'}">
+                    <span class="text-[10px] font-bold text-slate-500 mb-0.5 px-1">${escapeHtml(m.senderName)} (${escapeHtml(m.senderRoleLabel)}) • ${formatTime(m.ts)}</span>
+                    <div class="max-w-[82%] px-3.5 py-2 rounded-2xl text-xs shadow-sm ${
+                      isMine ? 'bg-blue-600 text-white rounded-br-sm' : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
+                    }">
+                      ${escapeHtml(m.text)}
+                    </div>
+                  </div>
+                `;
+              })
+              .join('');
       box.scrollTop = box.scrollHeight;
     }
 
@@ -4728,57 +4972,37 @@
       e.preventDefault();
       const inp = document.getElementById('chatInputText');
       const text = (inp.value || '').trim();
-      if (!text || !activeChatOrderId || !currentSession) return;
+      if (!text || !activeChatOrderId) return;
       inp.value = '';
-      await appendChatMessageToOrder(activeChatOrderId, text);
+      await sendQuickChat(text);
     }
 
     async function sendQuickChat(text) {
       if (!activeChatOrderId || !currentSession) return;
-      await appendChatMessageToOrder(activeChatOrderId, text);
-    }
-
-    async function appendChatMessageToOrder(orderId, text) {
-      const ord = appState.orders.find((o) => o.id === orderId);
+      const ord = appState.orders.find((o) => o.id === activeChatOrderId);
       if (!ord) return;
       const roleLabels = { customer: 'Customer', driver: 'Driver', merchant: 'Merchant', admin: 'Admin' };
       const msg = {
         id: 'msg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         senderId: currentSession.userId,
         senderName: currentSession.name,
-        senderRoleLabel: roleLabels[currentSession.role] || 'User',
+        senderRoleLabel: roleLabels[currentSession.role] || 'Warga',
         text,
         ts: Date.now()
       };
       seenChatIds.add(msg.id);
       ord.chatMessages = [...(ord.chatMessages || []), msg];
-      renderChatMessages(orderId);
       await syncDocToCloud('orders');
+      renderChatMessages(activeChatOrderId);
     }
 
-    function openImagePreviewModal(title, logId) {
-      const log = appState.finance.find((w) => w.id === logId);
-      if (!log || !log.proofImage) return;
-      document.getElementById('genericModalTitle').textContent = title;
-      document.getElementById('genericModalBody').innerHTML = `
-        <div class="space-y-3 text-center">
-          <img src="${log.proofImage}" alt="Bukti Transfer" class="max-h-[60vh] mx-auto rounded-2xl border border-slate-200 shadow" onerror="this.style.display='none'" />
-          <p class="text-xs text-slate-600"><b>${escapeHtml(log.userName)}</b> • ${formatRp(log.amount)} ${log.refNumber ? `• Ref: <b>${escapeHtml(log.refNumber)}</b>` : ''}</p>
-        </div>
-      `;
-      openModal('genericModal');
-    }
-
-    function openFrontAnnouncement(manual = false) {
-      document.getElementById('frontPopupTitle').textContent = appState.config.frontPopupTitle || 'Selamat Datang di Ojekin Warga 46';
-      document.getElementById('frontPopupBody').textContent = appState.config.frontPopupBody || '';
-      if (manual || !sessionStorage.getItem('ow46_popup_seen')) {
-        openModal('frontPopupModal');
-      }
+    function openFrontAnnouncement(forceShow = false) {
+      document.getElementById('frontPopupTitle').textContent = appState.config.frontPopupTitle;
+      document.getElementById('frontPopupBody').textContent = appState.config.frontPopupBody;
+      openModal('frontPopupModal');
     }
 
     function closeFrontAnnouncement() {
-      sessionStorage.setItem('ow46_popup_seen', '1');
       closeModal('frontPopupModal');
     }
 
@@ -4793,7 +5017,7 @@
               <p class="text-xs font-bold text-emerald-700">${escapeHtml(c.phone)}</p>
             </div>
             <a href="https://wa.me/${c.phone.replace(/[^0-9]/g, '').replace(/^0/, '62')}" target="_blank" rel="noopener"
-              class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow">WhatsApp</a>
+              class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shadow">WhatsApp</a>
           </div>
         `
         )
@@ -4801,25 +5025,14 @@
       openModal('csModal');
     }
 
-    function renderPaginationControls(stateKey, totalPages) {
-      const st = paginationState[stateKey];
-      if (!st || totalPages <= 1) return '';
-      return `
-        <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-          <span class="text-slate-500 font-semibold">Hal ${st.page} dari ${totalPages}</span>
-          <div class="flex gap-1.5">
-            <button type="button" ${st.page <= 1 ? 'disabled' : ''} onclick="paginationState['${stateKey}'].page=Math.max(1, paginationState['${stateKey}'].page-1); renderApp(true);"
-              class="px-3 py-1.5 rounded-xl border border-slate-300 font-bold disabled:opacity-40">← Prev</button>
-            <button type="button" ${st.page >= totalPages ? 'disabled' : ''} onclick="paginationState['${stateKey}'].page=Math.min(${totalPages}, paginationState['${stateKey}'].page+1); renderApp(true);"
-              class="px-3 py-1.5 rounded-xl border border-slate-300 font-bold disabled:opacity-40">Next →</button>
-          </div>
-        </div>
+    function openImagePreviewModal(title, logId) {
+      const log = appState.finance.find((w) => w.id === logId);
+      if (!log || !log.proofImage) return;
+      document.getElementById('genericModalTitle').textContent = title;
+      document.getElementById('genericModalBody').innerHTML = `
+        <img src="${log.proofImage}" alt="Bukti" class="w-full rounded-2xl border border-slate-200" />
       `;
-    }
-
-    function setPortalTab(role, tabId) {
-      activePortalTab[role] = tabId;
-      renderApp(true);
+      openModal('genericModal');
     }
 
     function openModal(id) {
@@ -4828,9 +5041,69 @@
     }
 
     function closeModal(id) {
-      clearAutoReleaseTimer();
       const el = document.getElementById(id);
       if (el) el.classList.add('hidden');
+      clearAutoReleaseTimer();
+    }
+
+    function setPortalTab(role, tabId) {
+      activePortalTab[role] = tabId;
+      renderApp(true);
+    }
+
+    function renderPaginationControls(key, totalPages) {
+      const st = paginationState[key];
+      if (!st || totalPages <= 1) return '';
+      return `
+        <div class="flex items-center justify-between pt-2 text-xs text-slate-600">
+          <span>Hal <b>${st.page}</b> / ${totalPages}</span>
+          <div class="flex gap-1.5">
+            <button type="button" ${st.page <= 1 ? 'disabled' : ''} onclick="paginationState['${key}'].page--; renderApp(true);" class="px-3 py-1 rounded-lg bg-slate-100 disabled:opacity-40 font-bold">‹ Prev</button>
+            <button type="button" ${st.page >= totalPages ? 'disabled' : ''} onclick="paginationState['${key}'].page++; renderApp(true);" class="px-3 py-1 rounded-lg bg-slate-100 disabled:opacity-40 font-bold">Next ›</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function readFileAsCompressedDataUrl(file, maxWidth = 600, quality = 0.72) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let w = img.width;
+            let h = img.height;
+            if (w > maxWidth) {
+              h = Math.round((h * maxWidth) / w);
+              w = maxWidth;
+            }
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = () => resolve(ev.target.result);
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function copyShareableUrl() {
+      const text = window.location.href.split('#')[0];
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Tautan aplikasi disalin!', 'success');
+      } catch (_) {}
+      document.body.removeChild(ta);
     }
 
     function formatRp(num) {
@@ -4838,13 +5111,19 @@
     }
 
     function formatTime(ts) {
-      if (!ts) return '';
-      return new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      try {
+        return new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      } catch (_) {
+        return '';
+      }
     }
 
     function formatDateTime(iso) {
-      if (!iso) return '';
-      return new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+      try {
+        return new Date(iso).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+      } catch (_) {
+        return '';
+      }
     }
 
     function escapeHtml(str) {
@@ -4853,139 +5132,105 @@
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+        .replace(/'/g, '&#039;');
     }
 
-    function readFileAsCompressedDataUrl(file, maxWidth = 560, quality = 0.74) {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          const img = new Image();
-          img.onload = () => {
-            try {
-              const canvas = document.createElement('canvas');
-              let w = img.width;
-              let h = img.height;
-              if (w > maxWidth) {
-                h = Math.round((h * maxWidth) / w);
-                w = maxWidth;
-              }
-              canvas.width = w;
-              canvas.height = h;
-              const ctx = canvas.getContext('2d');
-              ctx.drawImage(img, 0, 0, w, h);
-              resolve(canvas.toDataURL('image/jpeg', quality));
-            } catch (_) {
-              resolve(ev.target.result);
-            }
-          };
-          img.onerror = () => resolve(ev.target.result);
-          img.src = ev.target.result;
-        };
-        reader.onerror = () => resolve('');
-        reader.readAsDataURL(file);
-      });
-    }
+    // EKSPOS FUNGSI KE GLOBAL WINDOW
+    Object.assign(window, {
+      goHome,
+      toggleAudioSound,
+      openFrontAnnouncement,
+      closeFrontAnnouncement,
+      openCallCenterModal,
+      openModal,
+      closeModal,
+      openRoleLoginModal,
+      handlePortalLogin,
+      manualReleaseAndRetryLogin,
+      openRegisterAccountModal,
+      regenerateRegPin,
+      toggleRegExtraFields,
+      handleRegisterNewAccount,
+      logoutCurrentPortal,
+      setPortalTab,
+      setAdminMenu,
+      setAdminSettingsSubTab,
+      handleAddressTyping,
+      resolveAddressCoordinates,
+      useGpsForField,
+      resetAddressField,
+      openCandidatePickerModal,
+      selectCandidateCoords,
+      submitOjekOrder,
+      cancelPendingOrderByCustomer,
+      triggerDriverPopupManual,
+      openStoreShowcaseModal,
+      updateCartItemQty,
+      openCustomerCartModal,
+      submitStoreOrder,
+      handleCustomerTopUp,
+      handleCustomerWithdraw,
+      setDriverOnlineStatus,
+      claimOrderByDriver,
+      sendDriverTrackingUpdate,
+      sendDriverLiveGpsUpdate,
+      advanceOrderStatusByDriver,
+      openDriverPayoutModal,
+      submitDriverPayout,
+      setMerchantStoresActiveStatus,
+      toggleSingleStoreOpenStatus,
+      openAddStoreModal,
+      submitNewStore,
+      openEditStoreModal,
+      submitEditStore,
+      openAddProductModal,
+      submitNewProduct,
+      openEditProductModal,
+      submitEditProduct,
+      deleteMerchantProduct,
+      openMerchantPayoutModal,
+      submitMerchantPayout,
+      toggleAcqExtraFields,
+      submitSalesAcquisition,
+      approveWalletRequest,
+      rejectWalletRequest,
+      openApprovePayoutModal,
+      confirmApprovePayout,
+      openRejectPayoutModal,
+      confirmRejectPayout,
+      settleDriverCashCommission,
+      forceUnlockUserDevice,
+      openEditUserModal,
+      saveEditedUser,
+      toggleUserActiveStatus,
+      deleteUserAccount,
+      saveTarifAndCommissionSettings,
+      handleUploadAppLogo,
+      resetAppLogoToDefault,
+      saveFrontPopupSettings,
+      handleChangeAdminPin,
+      testCloudSyncNow,
+      openAddCallCenterModal,
+      saveNewCallCenter,
+      deleteCallCenter,
+      openAddPaymentAccountModal,
+      saveNewPaymentAccount,
+      deletePaymentAccount,
+      exportAllDataToExcel,
+      openChatModal,
+      closeChatModal,
+      handleSendChatMessage,
+      sendQuickChat,
+      openImagePreviewModal,
+      copyShareableUrl,
+      onHeaderLogoError,
+      handleSearchInput,
+      renderApp
+    });
 
-    // Pengikatan eksplisit ke window.* untuk akses sinkron dari seluruh event onclick
-    window.goHome = goHome;
-    window.onHeaderLogoError = onHeaderLogoError;
-    window.toggleAudioSound = toggleAudioSound;
-    window.openFrontAnnouncement = openFrontAnnouncement;
-    window.closeFrontAnnouncement = closeFrontAnnouncement;
-    window.openCallCenterModal = openCallCenterModal;
-    window.openChatModal = openChatModal;
-    window.closeChatModal = closeChatModal;
-    window.handleSendChatMessage = handleSendChatMessage;
-    window.sendQuickChat = sendQuickChat;
-    window.openModal = openModal;
-    window.closeModal = closeModal;
-    window.openRoleLoginModal = openRoleLoginModal;
-    window.handlePortalLogin = handlePortalLogin;
-    window.manualReleaseAndRetryLogin = manualReleaseAndRetryLogin;
-    window.openRegisterAccountModal = openRegisterAccountModal;
-    window.regenerateRegPin = regenerateRegPin;
-    window.toggleRegExtraFields = toggleRegExtraFields;
-    window.handleRegisterNewAccount = handleRegisterNewAccount;
-    window.logoutCurrentPortal = logoutCurrentPortal;
-    window.setPortalTab = setPortalTab;
-    window.handleAddressTyping = handleAddressTyping;
-    window.resolveAddressCoordinates = resolveAddressCoordinates;
-    window.openCandidatePickerModal = openCandidatePickerModal;
-    window.selectCandidateCoords = selectCandidateCoords;
-    window.useGpsForField = useGpsForField;
-    window.resetAddressField = resetAddressField;
-    window.submitOjekOrder = submitOjekOrder;
-    window.cancelPendingOrderByCustomer = cancelPendingOrderByCustomer;
-    window.triggerDriverPopupManual = triggerDriverPopupManual;
-    window.openStoreShowcaseModal = openStoreShowcaseModal;
-    window.updateCartItemQty = updateCartItemQty;
-    window.openCustomerCartModal = openCustomerCartModal;
-    window.submitStoreOrder = submitStoreOrder;
-    window.handleCustomerTopUp = handleCustomerTopUp;
-    window.handleCustomerWithdraw = handleCustomerWithdraw;
-    window.claimOrderByDriver = claimOrderByDriver;
-    window.sendDriverTrackingUpdate = sendDriverTrackingUpdate;
-    window.sendDriverLiveGpsUpdate = sendDriverLiveGpsUpdate;
-    window.advanceOrderStatusByDriver = advanceOrderStatusByDriver;
-    window.openDriverPayoutModal = openDriverPayoutModal;
-    window.submitDriverPayout = submitDriverPayout;
-    window.openAddStoreModal = openAddStoreModal;
-    window.submitNewStore = submitNewStore;
-    window.openEditStoreModal = openEditStoreModal;
-    window.submitEditStore = submitEditStore;
-    window.openAddProductModal = openAddProductModal;
-    window.submitNewProduct = submitNewProduct;
-    window.openEditProductModal = openEditProductModal;
-    window.submitEditProduct = submitEditProduct;
-    window.deleteMerchantProduct = deleteMerchantProduct;
-    window.openMerchantPayoutModal = openMerchantPayoutModal;
-    window.submitMerchantPayout = submitMerchantPayout;
-    window.toggleAcqExtraFields = toggleAcqExtraFields;
-    window.submitSalesAcquisition = submitSalesAcquisition;
-    window.setAdminMenu = setAdminMenu;
-    window.setAdminSettingsSubTab = setAdminSettingsSubTab;
-    window.saveAdminTarifSettings = saveAdminTarifSettings;
-    window.approveWalletRequest = approveWalletRequest;
-    window.rejectWalletRequest = rejectWalletRequest;
-    window.openApprovePayoutModal = openApprovePayoutModal;
-    window.confirmApprovePayout = confirmApprovePayout;
-    window.openRejectPayoutModal = openRejectPayoutModal;
-    window.confirmRejectPayout = confirmRejectPayout;
-    window.clearDriverCashCommission = clearDriverCashCommission;
-    window.toggleUserActiveStatus = toggleUserActiveStatus;
-    window.deleteUserAccount = deleteUserAccount;
-    window.openUserPhotoModal = openUserPhotoModal;
-    window.openEditUserModal = openEditUserModal;
-    window.saveEditedUser = saveEditedUser;
-    window.toggleAcquisitionVerify = toggleAcquisitionVerify;
-    window.addPaymentAccount = addPaymentAccount;
-    window.openEditAccountModal = openEditAccountModal;
-    window.saveEditedAccount = saveEditedAccount;
-    window.deletePaymentAccount = deletePaymentAccount;
-    window.addCallCenter = addCallCenter;
-    window.openEditCsModal = openEditCsModal;
-    window.saveEditedCs = saveEditedCs;
-    window.deleteCallCenter = deleteCallCenter;
-    window.uploadAdminLogo = uploadAdminLogo;
-    window.resetAdminLogo = resetAdminLogo;
-    window.saveFrontPopupSettings = saveFrontPopupSettings;
-    window.addNewMasterAdminPin = addNewMasterAdminPin;
-    window.clearAllDeviceLocks = clearAllDeviceLocks;
-    window.testCloudSyncNow = testCloudSyncNow;
-    window.exportAllDataToExcel = exportAllDataToExcel;
-    window.openImagePreviewModal = openImagePreviewModal;
-    window.renderApp = renderApp;
-
-    /*************************************************************************
-     * 16. INISIALISASI LANGSUNG & WINDOW ONLOAD
-     *************************************************************************/
     function bootstrapApp() {
       initFirebaseRealtime();
       renderApp(true);
-      setTimeout(() => {
-        if (!currentSession) openFrontAnnouncement(false);
-      }, 450);
     }
 
     if (document.readyState === 'loading') {
@@ -4993,11 +5238,6 @@
     } else {
       bootstrapApp();
     }
-    window.onload = function () {
-      if (!lastRenderFingerprint) {
-        bootstrapApp();
-      }
-    };
   </script>
 </body>
 </html>
